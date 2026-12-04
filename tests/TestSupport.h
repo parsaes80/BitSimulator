@@ -107,7 +107,7 @@ inline QByteArray errorText(const std::expected<T, QString>& result)
 inline bool hdlToolsAvailable()
 {
     using namespace Qt::StringLiterals;
-    const ToolPaths& tools = toolPaths();
+    const ToolPaths tools = ToolPaths::bundled();
     return QFile::exists(tools.yosys) && QFile::exists(tools.dot) && QFile::exists(tools.sv2v);
 }
 // Answers the next modal dialog once it opens, as the user would

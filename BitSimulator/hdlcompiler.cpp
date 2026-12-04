@@ -1,4 +1,6 @@
 #include "hdlcompiler.h"
+#include "CircuitCanvas.h"
+#include <QRegularExpression>
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
@@ -97,19 +99,19 @@ namespace {
 // Ports, cells and instances of one module; cell types with no component go to `skipped`
 NetModule readModule(const QString& name, const QJsonObject& module, const QSet<QString>& moduleNames, QStringList& skipped)
 {
-    // A net number from 2 up, or "1" (NetBit::One); "0", "x" and "z" are NetBit::Zero
+    // A net number from 2 up, or "1" (1); "0", "x" and "z" are 0
     const auto bitsOf = [](const QJsonValue& value) {
         QList<int> bits;
         for (const QJsonValue& bit : value.toArray()) {
-            bits.append(bit.isDouble() ? bit.toInt() : bit.toString() == "1"_L1 ? NetBit::One : NetBit::Zero);
+            bits.append(bit.isDouble() ? bit.toInt() : bit.toString() == "1"_L1 ? 1 : 0);
         }
         return bits;
     };
-    static const QHash<QString, GType> gates{
-        {u"$_NOT_"_s, GType::NOT},   {u"$_AND_"_s, GType::AND},
-        {u"$_OR_"_s, GType::OR},     {u"$_XOR_"_s, GType::XOR},
-        {u"$_NAND_"_s, GType::NAND}, {u"$_NOR_"_s, GType::NOR},
-        {u"$_XNOR_"_s, GType::XNOR},
+    static const QHash<QString, GateType> gates{
+        {u"$_NOT_"_s, GateType::NOT},   {u"$_AND_"_s, GateType::AND},
+        {u"$_OR_"_s, GateType::OR},     {u"$_XOR_"_s, GateType::XOR},
+        {u"$_NAND_"_s, GateType::NAND}, {u"$_NOR_"_s, GateType::NOR},
+        {u"$_XNOR_"_s, GateType::XNOR},
     };
 
     // The kinds dfflegalize leaves, e.g. $_DFFE_PP1P_: enable, asynchronous reset to 1
@@ -136,7 +138,7 @@ NetModule readModule(const QString& name, const QJsonObject& module, const QSet<
         node.id = it.key();
         node.type = input ? IOType::IN : IOType::OUT;
         node.ports.append(NetPort{it.key(), input ? PortType::OUT : PortType::IN, bitsOf(port["bits"_L1])});
-        usesOne |= !input && node.ports.first().bits.contains(NetBit::One);
+        usesOne |= !input && node.ports.first().bits.contains(1);
         result.nodes.append(node);
     }
 
@@ -148,7 +150,7 @@ NetModule readModule(const QString& name, const QJsonObject& module, const QSet<
         node.id = it.key();
         if (moduleNames.contains(cellType)) node.type = ModuleRef{cellType};
         else if (const auto gate = gates.constFind(cellType); gate != gates.constEnd()) node.type = *gate;
-        else if (cellType == "$_MUX_"_L1) node.type = MType::MUX;
+        else if (cellType == "$_MUX_"_L1) node.type = MuxType::MUX;
         else if (const auto flipFlop = flipFlopOf(cellType)) node.type = *flipFlop;
         else {
             skipped.append(cellType);
@@ -160,7 +162,7 @@ NetModule readModule(const QString& name, const QJsonObject& module, const QSet<
         for (auto conn = connections.begin(); conn != connections.end(); ++conn) {
             const bool output = directions[conn.key()].toString() == "output"_L1;
             NetPort port{conn.key(), output ? PortType::OUT : PortType::IN, bitsOf(conn.value())};
-            usesOne |= !output && port.bits.contains(NetBit::One);
+            usesOne |= !output && port.bits.contains(1);
             node.ports.append(port);
         }
         std::ranges::sort(node.ports, {}, &NetPort::name);
@@ -171,7 +173,7 @@ NetModule readModule(const QString& name, const QJsonObject& module, const QSet<
         NetNode one;
         one.id = u"$const1"_s;
         one.type = ConstOne{};
-        one.ports.append(NetPort{u"Y"_s, PortType::OUT, {NetBit::One}});
+        one.ports.append(NetPort{u"Y"_s, PortType::OUT, {1}});
         result.nodes.append(one);
     }
     return result;
@@ -182,9 +184,9 @@ QHash<int, std::pair<int, int>> driversOf(const NetModule& module)
 {
     QHash<int, std::pair<int, int>> drivers;
     for (int n = 0; n < module.nodes.size(); n++) {
-        const QList<int> outputs = nodePins(module.nodes[n]).outputs;
+        const QList<int> outputs = module.nodes[n].pins().outputs;
         for (int pin = 0; pin < outputs.size(); pin++) {
-            if (outputs[pin] == NetBit::One || outputs[pin] >= 2) drivers.insert(outputs[pin], {n, pin});
+            if (outputs[pin] > 0) drivers.insert(outputs[pin], {n, pin});
         }
     }
     return drivers;
@@ -192,7 +194,7 @@ QHash<int, std::pair<int, int>> driversOf(const NetModule& module)
 
 QList<int> inputBitsOf(const NetNode& node)
 {
-    const NodePins pins = nodePins(node);
+    const NodePins pins = node.pins();
     QList<int> bits = pins.inputs + pins.select;
     if (std::holds_alternative<FlipFlop>(node.type)) bits << pins.clock << pins.enable;
     return bits;
@@ -218,7 +220,7 @@ QString dotGraphOf(const NetModule& module, bool topLevel)
     for (int n = 0; n < module.nodes.size(); n++) {
         const NetNode& node = module.nodes[n];
         const int inputs = static_cast<int>(inputBitsOf(node).size());
-        const int outputs = static_cast<int>(nodePins(node).outputs.size());
+        const int outputs = static_cast<int>(node.pins().outputs.size());
         out << "n" << n << " [label=\"";
         if (inputs > 0) {
             out << "{";
@@ -231,7 +233,7 @@ QString dotGraphOf(const NetModule& module, bool topLevel)
             for (int o = 0; o < outputs; o++) out << (o ? "|" : "") << "<o" << o << ">";
             out << "}";
         }
-        const QSizeF size = nodeSize(node, topLevel);   // in inches; canvas units are points
+        const QSizeF size = node.schematicSize(topLevel);   // in inches; canvas units are points
         out << "\", width=" << size.width() / 72.0 << ", height=" << size.height() / 72.0 << "];\n";
     }
     const auto drivers = driversOf(module);
@@ -256,7 +258,7 @@ void layoutInColumns(NetModule& module, bool topLevel)
     const auto drivers = driversOf(module);
     const auto startsPaths = [](const NetNode& node) {
         return std::holds_alternative<FlipFlop>(node.type) || std::holds_alternative<ModuleRef>(node.type)
-            || std::holds_alternative<ConstOne>(node.type) || isModulePort(node, IOType::IN);
+            || std::holds_alternative<ConstOne>(node.type) || node.isModulePort(IOType::IN);
     };
     QList<int> level(count, 0);
     for (int pass = 0; pass < 200; pass++) {
@@ -269,7 +271,7 @@ void layoutInColumns(NetModule& module, bool topLevel)
                 if (driver == drivers.constEnd()) continue;
                 highest = std::max(highest, startsPaths(module.nodes[driver->first]) ? 0 : level[driver->first]);
             }
-            const bool firstColumn = std::holds_alternative<ConstOne>(node.type) || isModulePort(node, IOType::IN);
+            const bool firstColumn = std::holds_alternative<ConstOne>(node.type) || node.isModulePort(IOType::IN);
             const int next = firstColumn ? 0 : highest + 1;
             if (next != level[n]) {
                 level[n] = next;
@@ -280,7 +282,7 @@ void layoutInColumns(NetModule& module, bool topLevel)
     }
     const int last = *std::ranges::max_element(level) + 1;
     for (int n = 0; n < count; n++) {
-        if (isModulePort(module.nodes[n], IOType::OUT)) level[n] = last;
+        if (module.nodes[n].isModulePort(IOType::OUT)) level[n] = last;
     }
 
     constexpr double Gap = 40;
@@ -288,7 +290,7 @@ void layoutInColumns(NetModule& module, bool topLevel)
     QList<double> columnWidth(columns, 0), columnFilled(columns, 0), columnX(columns, 0);
     QList<QSizeF> size(count);
     for (int n = 0; n < count; n++) {
-        size[n] = nodeSize(module.nodes[n], topLevel);
+        size[n] = module.nodes[n].schematicSize(topLevel);
         columnWidth[level[n]] = std::max(columnWidth[level[n]], size[n].width());
     }
     for (int c = 1; c < columns; c++) columnX[c] = columnX[c - 1] + (columnWidth[c - 1] + columnWidth[c]) / 2 + Gap;
@@ -308,7 +310,7 @@ void centreInScene(NetModule& module)
         minX = std::min(minX, node.position.x()); maxX = std::max(maxX, node.position.x());
         minY = std::min(minY, node.position.y()); maxY = std::max(maxY, node.position.y());
     }
-    const QPointF shift(SceneSize::width / 2 - (minX + maxX) / 2, SceneSize::height / 2 - (minY + maxY) / 2);
+    const QPointF shift = CircuitScene::DefaultRect.center() - QPointF((minX + maxX) / 2, (minY + maxY) / 2);
     for (NetNode& node : module.nodes) node.position += shift;
 }
 
@@ -360,6 +362,35 @@ QString yosysScript(const QString& readVerilog)
 
 //===================== Compiling ========================
 
+ToolPaths ToolPaths::bundled()
+{
+#ifdef Q_OS_WIN
+    return {".\\oss-cad-suite\\bin\\yosys.exe", ".\\sv2v.exe", ".\\dot.exe", ".\\ghdl\\bin\\ghdl.exe"};
+#else
+    return {"./yosys_bundle/bin/yosys", "./sv2v", "./dot", "./yosys_bundle/bin/ghdl"};
+#endif
+}
+
+bool HDLCompiler::isVhdlFile(const QString& path)
+{
+    return path.endsWith(u".vhd"_s, Qt::CaseInsensitive) || path.endsWith(u".vhdl"_s, Qt::CaseInsensitive);
+}
+
+// VHDL declares an entity ("entity counter is"); Verilog has none
+bool HDLCompiler::looksLikeVhdl(const QString& code)
+{
+    static const QRegularExpression entity(u"^\\s*entity\\s+\\w+\\s+is\\b"_s,
+                                           QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+    return entity.match(code).hasMatch();
+}
+
+// ghdl names a used entity's module "<entity>_B<arch>[_<generic>]"; the top keeps its declared name
+QString HDLCompiler::vhdlEntityOfModule(const QString& module)
+{
+    const qsizetype marker = module.indexOf(u"_B"_s);
+    return marker > 0 ? module.left(marker) : module;
+}
+
 void HDLCompiler::receiveCode(const QString& code)
 {
     const QString file = looksLikeVhdl(code) ? u"code.vhd"_s : u"code.v"_s;
@@ -399,11 +430,11 @@ bool HDLCompiler::compile(const QStringList& files, const QStringList& includeDi
     QStringList sv2vArguments;
     for (const QString& dir : includeDirs) sv2vArguments << u"--incdir="_s + dir;
     sv2vArguments << u"--write=converted.v"_s << verilogFiles;
-    if (!runTool(u"sv2v"_s, sv2vPath, sv2vArguments, 60000)) return false;
+    if (!runTool(u"sv2v"_s, tools.sv2v, sv2vArguments, 60000)) return false;
 
     // 2. yosys
     if (!writeTextFile(u"compile.ys"_s, yosysScript(u"read_verilog converted.v"_s))) return false;
-    if (!runTool(u"Yosys"_s, yosysPath, {u"-s"_s, u"compile.ys"_s}, YosysTimeoutMs)) return false;
+    if (!runTool(u"Yosys"_s, tools.yosys, {u"-s"_s, u"compile.ys"_s}, YosysTimeoutMs)) return false;
 #else
     // In the page: yosys in a Web Worker, and no ghdl or sv2v, so plain Verilog and what yosys's own reader takes
     Q_UNUSED(includeDirs);
@@ -515,7 +546,7 @@ bool HDLCompiler::layoutDesign(NetDesign& design)
             QFile::remove(job->layoutFile);   // never read one left by an earlier compile
             job->dot = std::make_unique<QProcess>();
             job->finishedMs = -1;
-            job->dot->start(dotPath, arguments);
+            job->dot->start(tools.dot, arguments);
         }
 
         QElapsedTimer clock;
@@ -608,8 +639,8 @@ bool HDLCompiler::checkFinished(QProcess& process, const QString& name, QString*
 
 bool HDLCompiler::convertVhdl(const QStringList& vhdlFiles, const QStringList& verilogFiles, const QString& output)
 {
-    if (!QFile::exists(ghdlPath)) {
-        error(u"VHDL needs ghdl, which is not bundled for this system yet (it would be %1)."_s.arg(ghdlPath));
+    if (!QFile::exists(tools.ghdl)) {
+        error(u"VHDL needs ghdl, which is not bundled for this system yet (it would be %1)."_s.arg(tools.ghdl));
         return false;
     }
 
@@ -617,7 +648,7 @@ bool HDLCompiler::convertVhdl(const QStringList& vhdlFiles, const QStringList& v
     QStringList arguments{u"synth"_s, u"--std=08"_s, u"-fsynopsys"_s, u"-frelaxed"_s, u"--out=verilog"_s};
     arguments << vhdlFiles << u"-e"_s;
     QString failure;
-    if (!runTool(u"ghdl"_s, ghdlPath, arguments, 60000, output, &failure)) {
+    if (!runTool(u"ghdl"_s, tools.ghdl, arguments, 60000, output, &failure)) {
         if (failure.contains(u"no top unit found"_s)) {
             failure += u"\n\nghdl needs exactly one top entity: one that no other entity uses. Leave out entities "
                        "that are not part of the design, such as testbenches, or a second, separate design."_s;

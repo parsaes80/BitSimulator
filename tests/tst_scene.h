@@ -1,0 +1,57 @@
+#pragma once
+#include <QObject>
+
+class TestScene : public QObject {
+    Q_OBJECT
+private slots:
+    void aSavedCircuitOpensExactlyAsItWas();
+    void everySettingAndPositionIsSaved();
+    void versionOneRegisterOutputKeepsItsPinIndex();
+    void aDamagedFileChangesNothing();
+    void undoAndRedoWalkThroughEveryEdit();
+    void typingIntoOneFieldIsOneStep();
+    void undoKeepsTheSelectionAndRespectsTheRun();
+    void theHistoryHasALimit();
+    void displaysShowNumbersOfAnyWidth();
+    void onlyNumbersOfFourOrMoreDigitsTurn();
+    void zoomedOutWiresAreDrawnByTheSceneAndPinsHide();
+    void searchFindsInputsAndOutputsByName();
+    void sourcesAndDisplaysGetNames();
+    void repaintsOnlyWhatChanges();
+    void theCanvasStaysCentredWhenTheWindowResizes();
+    void componentsStartWithTheirProperties();
+    void multiplexerSelectLines_data();
+    void multiplexerSelectLines();
+    void gateCanGrowAndShrink();
+    void aWiredPinCannotBeRemoved();
+    void wiresFollowPinsThatMove();
+    void gateTypeChangesInPlace();
+    void registerPinsComeAndGo();
+    void sourceKindAndWidth();
+    void displayAndMuxPins();
+    void propertiesOfTheWrongKindAreRefused();
+    void wiringRules();
+    void deletingFollowsTheRules();
+    void pasteCopiesTheComponentsAndTheWiresBetweenThem();
+    void pastingAgainAtTheSameSpotStaggers();
+    void pastedNamesStayUnlessTaken();
+    void cutTakesTheWiresAndIsOneStep();
+    void theClipboardFollowsTheEditingRules();
+    void toolsRememberTheirOwnDefaults();
+    void pickingAToolDeselects();
+    void startPauseContinueStop();
+    void theCircuitIsReadOnlyWhileRunning();
+    void anEditEndsAPausedRun_data();
+    void anEditEndsAPausedRun();
+    void resetEmptiesEverything();
+    void netlistOfASmallCircuit();
+    void oneOutputToSeveralInputsIsOneNet();
+    void aSourceDrivesOneNetPerPin();
+    void registerAndMuxPinsLandOnTheRightNets();
+    void aLatchHasNoClockNet();
+    void displayOutputsPassTheirInputThrough();
+    void aChainOfDisplaysIsOneNet();
+    void aHalfDrawnWireIsLeftOutAndRemoved();
+    void resultsAreShownOnTheCanvas();
+    void resultsOfAnOtherRunAreIgnored();
+};

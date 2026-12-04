@@ -9,6 +9,7 @@
 
 class ComponentItem;
 class FloatingPanel;
+class HDLCompiler;
 class QCompleter;
 class QStandardItemModel;
 class PropertiesPanel;

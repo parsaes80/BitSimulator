@@ -4,7 +4,7 @@
 #include <QColor>
 #include <QIcon>
 #include <QString>
-#include "general.h"
+#include "ComponentTypes.h"
 
 class QApplication;
 
@@ -71,7 +71,7 @@ struct Theme {
 
     // The body color: the plain body moved componentTint of the way to `outline`
     QColor fillFor(const QColor& outline) const;
-    QColor gateColor(GType type) const;
+    QColor gateColor(GateType type) const;
 
     // `ones` = fraction of pins at 1: 0 is gray (source), 1 is teal (sourceLit)
     QColor sourceOutline(double ones) const;

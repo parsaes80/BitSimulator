@@ -42,7 +42,7 @@ option(BITSIM_TESTS_OFFSCREEN "Run the GUI tests without showing windows" ON)
 set(BITSIM_TESTS "")
 function(bitsim_add_test name)
     # Per test program: in a static library the images would need Q_INIT_RESOURCE
-    add_executable(${name} ${name}.cpp TestSupport.h ${BITSIM_APP_SOURCE_DIR}/theme/theme.qrc)
+    add_executable(${name} ${name}.cpp ${name}.h TestSupport.h ${BITSIM_APP_SOURCE_DIR}/theme/theme.qrc)
     set_target_properties(${name} PROPERTIES AUTOUIC OFF)
     # See above
     set_source_files_properties(${name}.cpp PROPERTIES OBJECT_DEPENDS ${BITSIM_APP_SOURCE_DIR}/BitSimulator.ui)
@@ -58,7 +58,7 @@ function(bitsim_add_test name)
     set(BITSIM_TESTS ${BITSIM_TESTS} ${name} PARENT_SCOPE)
 endfunction()
 
-bitsim_add_test(tst_itemprops)      # the property and source helpers in Items.h
+bitsim_add_test(tst_itemprops)      # component properties and signal sources
 bitsim_add_test(tst_simulator)      # the simulation core, without any GUI
 bitsim_add_test(tst_scene)          # components, editing rules, simulation state, drawing -> netlist
 bitsim_add_test(tst_panel)          # the Properties panel, through the real window

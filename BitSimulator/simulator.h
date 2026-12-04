@@ -2,7 +2,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
-#include "general.h"
+#include "SimulationGraph.h"
 
 class Simulator : public QObject {
     Q_OBJECT
@@ -78,4 +78,3 @@ private:
     QElapsedTimer m_sinceWaveReport;
 
 };
-

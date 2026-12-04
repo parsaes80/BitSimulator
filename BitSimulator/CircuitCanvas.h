@@ -12,7 +12,9 @@
 #include <vector>
 #include "CircuitFile.h"
 #include "Items.h"
-#include "hdlcompiler.h"
+#include "SimulationGraph.h"
+
+class QCollator;
 
 // An input or output of the circuit, or a port of a block instance
 struct WaveSignal {
@@ -47,6 +49,8 @@ struct WireMap {
 class CircuitScene : public QGraphicsScene {
     Q_OBJECT
 public:
+    static constexpr QRectF DefaultRect{0, 0, 1600000, 1000000};
+
     explicit CircuitScene(QObject* parent = nullptr);
     ~CircuitScene() override;
 
@@ -105,7 +109,7 @@ public:
 
     void setToolProps(const ItemProps& props);
     void selectTool(std::size_t kind);           // kind = itemKind<...>
-    void selectGateTool(GType gateType);
+    void selectGateTool(GateType gateType);
     void receiveResult(const SimResult& result);
     // Keeps only the newest result and applies it at the next frame, so fast runs don't flood the GUI
     void queueResult(const SimResult& result);
@@ -150,6 +154,7 @@ signals:
     void circuitModified();            // a change worth saving: an edit or a move
     void historyChanged();             // a step recorded, undone or redone, or the saved state moved
 private:
+    static QCollator nameCollator();
     ExportGraph buildGraph();          // also fills the wire map
     WireItem* addWire(PortItem* from, PortItem* to);
     // See BlockExpander; pinNet gives the net on a block pin
@@ -206,7 +211,7 @@ private:
 
     // m_toolDefaults[i].index() == i
     std::array<ItemProps, itemKindCount> m_toolDefaults{GateProps{}, RegisterProps{}, MuxProps{}, SourceProps{}, DisplayProps{}, BlockProps{}};
-    std::size_t m_activeTool = itemKind<GateProps>;
+    std::size_t m_activeTool = itemKind<GateProps>();
 
     // Per run, so receiveResult needn't scan items()
     QList<QPointer<DisplayItem>> m_displays;

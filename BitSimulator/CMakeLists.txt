@@ -34,7 +34,12 @@ set(PROJECT_SOURCES
     hdlcompiler.h
     CircuitFile.cpp
     CircuitFile.h
-    general.h
+    ComponentTypes.h
+    ItemProps.cpp
+    ItemProps.h
+    SimulationGraph.h
+    NetDesign.cpp
+    NetDesign.h
     BitSimulator.ui
     theme/theme.qrc
     icons/icons.qrc

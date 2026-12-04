@@ -47,6 +47,10 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
 
 private:
+    static constexpr int WaveColumns = 8;       // one byte per row
+    static constexpr int WaveCellWidth = 24;
+    static constexpr int WaveRowHeight = 40;
+
     int rows() const;
 
     QList<bool> m_values;
@@ -69,7 +73,29 @@ private:
 
     // Applies `change` to the properties on screen
     template <typename Props, typename Change>
-    void edit(Change&& change);
+    void edit(Change&& change)
+    {
+        if (m_loading) return;
+        const auto* current = std::get_if<Props>(&m_shown);
+        if (!current) return;
+
+        Props next = *current;
+        change(next);
+        commit(next);
+    }
+
+    // Joined buttons, exactly one chosen (like tabs); clicks via idClicked
+    struct Segmented {
+        QWidget* widget;
+        QButtonGroup* group;
+    };
+    static QLabel* mutedLabel(const QString& text = {});
+    static QSpinBox* makeSpin(int minimum, int maximum);
+    static void showValue(QSpinBox* spin, int value);
+    static QFormLayout* makeForm(QWidget* page);
+    static Segmented makeSegmented(const QList<QPair<int, QString>>& options);
+    static void check(QButtonGroup* group, int id);
+    static void showPage(QStackedWidget* stack, QWidget* page);
 
     void addPage(std::size_t kind, QWidget* page);
     QWidget* buildGatePage();
@@ -79,14 +105,14 @@ private:
     QWidget* buildDisplayPage();
     QWidget* buildBlockPage();
 
-    void loadGate(const GateProps& props);
-    void loadRegister(const RegisterProps& props);
-    void loadMux(const MuxProps& props);
-    void loadSource(const SourceProps& props);
+    void loadPage(const GateProps& props);
+    void loadPage(const RegisterProps& props);
+    void loadPage(const MuxProps& props);
+    void loadPage(const SourceProps& props);
     void setWavePinCount(int count);
     void selectWavePin(int pin);            // the pin whose pattern the editor shows
-    void loadDisplay(const DisplayProps& props);
-    void loadBlock(const BlockProps& props);
+    void loadPage(const DisplayProps& props);
+    void loadPage(const BlockProps& props);
 
     CircuitScene* m_scene;
     QPointer<ComponentItem> m_item;         // null: editing tool defaults

@@ -6,18 +6,6 @@
 
 using namespace Qt::StringLiterals;
 
-QList<PortItem*> componentPins(ComponentItem* item)
-{
-    if (auto* gate = dynamic_cast<GateItem*>(item)) return gate->getInputPorts() << gate->getOutputPort();
-    if (auto* mux = dynamic_cast<MuxItem*>(item)) return mux->getInputPorts() + mux->getAddressPorts() << mux->getOutputPort();
-    if (auto* reg = dynamic_cast<RegisterItem*>(item))
-        return {reg->getInputPort(), reg->getInputPortTwo(), reg->getClkPort(), reg->getReadEnablePort(), reg->getOutputPort()};
-    if (auto* source = dynamic_cast<SourceItem*>(item)) return source->getOutputPorts();
-    if (auto* display = dynamic_cast<DisplayItem*>(item)) return display->getInputPorts() + display->getOutputPorts();
-    if (auto* block = dynamic_cast<BlockItem*>(item)) return block->getInputPorts() + block->getOutputPorts();
-    return {};
-}
-
 namespace {
 
 // Enums by name, indexed by value, so files stay readable and survive reordered enums
@@ -121,12 +109,12 @@ std::optional<ItemProps> propsOf(const QJsonObject& json)
 {
     const QString kind = json["kind"_L1].toString();
     if (kind == "gate"_L1) {
-        const auto type = enumOf<GType>(GateNames, json["type"_L1]);
+        const auto type = enumOf<GateType>(GateNames, json["type"_L1]);
         if (!type) return std::nullopt;
-        return normalized(GateProps{*type, json["inputs"_L1].toInt(2)});
+        return GateProps{*type, json["inputs"_L1].toInt(2)}.normalized();
     }
     if (kind == "register"_L1) {
-        const auto type = enumOf<RType>(RegisterNames, json["type"_L1]);
+        const auto type = enumOf<RegisterType>(RegisterNames, json["type"_L1]);
         if (!type) return std::nullopt;
         RegisterProps p;
         p.type = *type;
@@ -134,12 +122,12 @@ std::optional<ItemProps> propsOf(const QJsonObject& json)
         p.hasEnable = json["enable"_L1].toBool(true);
         p.asyncReset = json["asyncReset"_L1].toBool();
         p.resetValue = json["resetValue"_L1].toBool();
-        return normalized(p);
+        return p;
     }
     if (kind == "mux"_L1) {
-        const auto type = enumOf<MType>(MuxNames, json["type"_L1]);
+        const auto type = enumOf<MuxType>(MuxNames, json["type"_L1]);
         if (!type) return std::nullopt;
-        return normalized(MuxProps{*type, json["inputs"_L1].toInt(2)});
+        return MuxProps{*type, json["inputs"_L1].toInt(2)}.normalized();
     }
     if (kind == "source"_L1) {
         const auto mode = enumOf<SourceMode>(ModeNames, json["mode"_L1]);
@@ -162,9 +150,9 @@ std::optional<ItemProps> propsOf(const QJsonObject& json)
         }
         p.constant = u64Of(json["constant"_L1]);
         p.repeat = json["repeat"_L1].toBool(true);
-        return normalized(p);
+        return p.normalized();
     }
-    if (kind == "display"_L1) return normalized(DisplayProps{json["inputs"_L1].toInt(2), json["outputs"_L1].toInt(2)});
+    if (kind == "display"_L1) return DisplayProps{json["inputs"_L1].toInt(2), json["outputs"_L1].toInt(2)}.normalized();
     if (kind == "block"_L1) {
         BlockProps p;
         p.instance = json["instance"_L1].toString();
@@ -184,8 +172,8 @@ QJsonObject nodeTypeJson(const NetNode& node)
 {
     return std::visit([](const auto& type) -> QJsonObject {
         using T = std::decay_t<decltype(type)>;
-        if constexpr (std::is_same_v<T, GType>) return {{"gate"_L1, nameOf(GateNames, int(type))}};
-        else if constexpr (std::is_same_v<T, MType>) return {{"mux"_L1, nameOf(MuxNames, int(type))}};
+        if constexpr (std::is_same_v<T, GateType>) return {{"gate"_L1, nameOf(GateNames, int(type))}};
+        else if constexpr (std::is_same_v<T, MuxType>) return {{"mux"_L1, nameOf(MuxNames, int(type))}};
         else if constexpr (std::is_same_v<T, FlipFlop>)
             return {{"flipFlop"_L1, QJsonObject{{"latch"_L1, type.latch}, {"reset"_L1, nameOf(ResetNames, int(type.reset))},
                                                  {"resetValue"_L1, type.resetValue}}}};
@@ -198,9 +186,9 @@ QJsonObject nodeTypeJson(const NetNode& node)
 std::optional<decltype(NetNode::type)> nodeTypeOf(const QJsonObject& json)
 {
     if (json.contains("gate"_L1)) {
-        if (const auto type = enumOf<GType>(GateNames, json["gate"_L1])) return *type;
+        if (const auto type = enumOf<GateType>(GateNames, json["gate"_L1])) return *type;
     } else if (json.contains("mux"_L1)) {
-        if (const auto type = enumOf<MType>(MuxNames, json["mux"_L1])) return *type;
+        if (const auto type = enumOf<MuxType>(MuxNames, json["mux"_L1])) return *type;
     } else if (json.contains("flipFlop"_L1)) {
         const QJsonObject ff = json["flipFlop"_L1].toObject();
         if (const auto reset = enumOf<FlipFlop::Reset>(ResetNames, ff["reset"_L1]))

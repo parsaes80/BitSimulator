@@ -1,9 +1,9 @@
 #include "Waveform.h"
 #include <QActionGroup>
-#include <QRegularExpression>
-#include <QIODevice>
-#include <QDateTime>
 #include <QContextMenuEvent>
+#include <QDateTime>
+#include <QIODevice>
+#include <QRegularExpression>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QMenu>
@@ -16,9 +16,9 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
-#include <queue>
 #include <functional>
 #include <limits>
+#include <queue>
 #include "Theme.h"
 
 using namespace Qt::StringLiterals;

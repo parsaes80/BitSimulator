@@ -10,9 +10,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPlainTextEdit>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScopedValueRollback>
@@ -27,86 +27,9 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-
-template <typename... Ts>
-struct Overloaded : Ts... { using Ts::operator()...; };
-
-//===================== Source value text <-> numbers ========================
-
-// Decimal, 0x or 0b; "_" may group digits (0b1010_0101); up to 64 bits
-std::expected<std::uint64_t, QString> parseNumber(const QString& input)
-{
-    QString text = input.trimmed().toLower();
-    text.remove(u'_');
-    int base = 10;
-    if (text.startsWith(u"0x"_s)) { base = 16; text = text.mid(2); }
-    else if (text.startsWith(u"0b"_s)) { base = 2; text = text.mid(2); }
-
-    bool ok = false;
-    const std::uint64_t value = text.toULongLong(&ok, base);
-    if (!ok || text.isEmpty() || text.startsWith(u'+') || text.startsWith(u'-'))
-        return std::unexpected(PropertiesPanel::tr("\"%1\" is not a whole number of 0 or more (decimal, 0x hex or 0b binary, up to 64 bits).").arg(input.trimmed()));
-    return value;
-}
-
-// Separated by commas, semicolons, spaces or new lines
-std::expected<QList<std::uint64_t>, QString> parseNumbers(const QString& text)
-{
-    static const QRegularExpression separators(u"[,;\\s]+"_s);
-    QList<std::uint64_t> values;
-    for (const QString& part : text.split(separators, Qt::SkipEmptyParts)) {
-        const auto value = parseNumber(part);
-        if (!value) return std::unexpected(value.error());
-        values.append(*value);
-        if (values.size() > SourceLimits::maxSteps)
-            return std::unexpected(PropertiesPanel::tr("A list can have at most %1 values.").arg(SourceLimits::maxSteps));
-    }
-    if (values.isEmpty()) return std::unexpected(PropertiesPanel::tr("Enter at least one value."));
-    return values;
-}
-
-std::expected<QList<bool>, QString> parseWaveform(const QString& text)
-{
-    QList<bool> values;
-    for (const QChar c : text) {
-        if (c == u'0') values.append(false);
-        else if (c == u'1') values.append(true);
-        else if (c.isSpace() || c == u',' || c == u'-' || c == u'_') continue;
-        else return std::unexpected(PropertiesPanel::tr("A waveform can only contain 0 and 1."));
-    }
-    if (values.isEmpty()) return std::unexpected(PropertiesPanel::tr("Enter at least one step."));
-    if (values.size() > SourceLimits::maxSteps)
-        return std::unexpected(PropertiesPanel::tr("A waveform can have at most %1 steps.").arg(SourceLimits::maxSteps));
-    return values;
-}
-
-QString formatWaveform(const QList<bool>& values)
-{
-    QString text;
-    text.reserve(values.size());
-    for (const bool value : values) text += value ? u'1' : u'0';
-    return text;
-}
-
-QString formatNumbers(const QList<std::uint64_t>& values)
-{
-    QStringList parts;
-    parts.reserve(values.size());
-    for (const std::uint64_t value : values) parts << QString::number(value);
-    return parts.join(u", "_s);
-}
-
-// Unless the text already means it, so typing "0x1F" isn't rewritten
-void showNumber(QLineEdit* edit, std::uint64_t value)
-{
-    const auto shown = parseNumber(edit->text());
-    if (!shown || *shown != value) edit->setText(QString::number(value));
-}
-
 //===================== Small widget helpers ========================
 
-QLabel* mutedLabel(const QString& text = {})
+QLabel* PropertiesPanel::mutedLabel(const QString& text)
 {
     auto* label = new QLabel(text);
     label->setWordWrap(true);
@@ -114,7 +37,7 @@ QLabel* mutedLabel(const QString& text = {})
     return label;
 }
 
-QSpinBox* makeSpin(int minimum, int maximum)
+QSpinBox* PropertiesPanel::makeSpin(int minimum, int maximum)
 {
     auto* spin = new QSpinBox;
     spin->setRange(minimum, maximum);
@@ -125,14 +48,14 @@ QSpinBox* makeSpin(int minimum, int maximum)
 }
 
 // Without emitting valueChanged
-void showValue(QSpinBox* spin, int value)
+void PropertiesPanel::showValue(QSpinBox* spin, int value)
 {
     const QSignalBlocker blocker(spin);
     if (value > spin->maximum()) spin->setMaximum(value);    // e.g. a wide display from the HDL compiler
     spin->setValue(value);
 }
 
-QFormLayout* makeForm(QWidget* page)
+QFormLayout* PropertiesPanel::makeForm(QWidget* page)
 {
     auto* form = new QFormLayout(page);
     form->setContentsMargins(0, 0, 0, 0);
@@ -142,13 +65,7 @@ QFormLayout* makeForm(QWidget* page)
     return form;
 }
 
-// Joined buttons, exactly one chosen (like tabs); clicks via idClicked
-struct Segmented {
-    QWidget* widget;
-    QButtonGroup* group;
-};
-
-Segmented makeSegmented(const QList<QPair<int, QString>>& options)
+PropertiesPanel::Segmented PropertiesPanel::makeSegmented(const QList<QPair<int, QString>>& options)
 {
     auto* widget = new QWidget;
     widget->setObjectName(u"segmented"_s);
@@ -170,111 +87,19 @@ Segmented makeSegmented(const QList<QPair<int, QString>>& options)
     return {widget, group};
 }
 
-void check(QButtonGroup* group, int id)
+void PropertiesPanel::check(QButtonGroup* group, int id)
 {
     if (auto* button = group->button(id)) button->setChecked(true);
 }
 
 // As tall as the shown page, not the tallest one
-void showPage(QStackedWidget* stack, QWidget* page)
+void PropertiesPanel::showPage(QStackedWidget* stack, QWidget* page)
 {
     for (int i = 0; i < stack->count(); i++) {
         QWidget* widget = stack->widget(i);
         widget->setSizePolicy(QSizePolicy::Preferred, widget == page ? QSizePolicy::Preferred : QSizePolicy::Ignored);
     }
     stack->setCurrentWidget(page);
-}
-
-}
-
-//===================== WaveformEditor ========================
-
-namespace {
-constexpr int WaveColumns = 8;       // one byte per row
-constexpr int WaveCellWidth = 24;
-constexpr int WaveRowHeight = 40;
-}
-
-WaveformEditor::WaveformEditor(QWidget* parent) : QWidget(parent)
-{
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    setCursor(Qt::PointingHandCursor);
-    setToolTip(tr("Click a step to flip it"));
-}
-
-void WaveformEditor::setValues(const QList<bool>& values)
-{
-    if (m_values == values) return;
-    const int oldRows = rows();
-    m_values = values;
-    if (rows() != oldRows) updateGeometry();
-    update();
-}
-
-int WaveformEditor::shownSteps() const
-{
-    return std::min(static_cast<int>(m_values.size()), MaxShownSteps);
-}
-
-int WaveformEditor::rows() const
-{
-    return std::max(1, (shownSteps() + WaveColumns - 1) / WaveColumns);
-}
-
-QSize WaveformEditor::sizeHint() const
-{
-    return {WaveColumns * WaveCellWidth + 1, rows() * WaveRowHeight};
-}
-
-void WaveformEditor::paintEvent(QPaintEvent*)
-{
-    QPainter painter(this);
-    if (!isEnabled()) painter.setOpacity(0.45);
-
-    // A 1 is drawn like a wire carrying 1
-    const Theme& theme = currentTheme();
-    const QColor accent = theme.wireHigh;
-    const QColor grid = theme.wireLow;
-    QColor fill = accent;
-    fill.setAlpha(45);
-
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.fillRect(rect(), theme.canvas);
-
-    for (int i = 0; i < shownSteps(); i++) {
-        const int column = i % WaveColumns;
-        const int x = column * WaveCellWidth;
-        const int y = (i / WaveColumns) * WaveRowHeight;
-        const int highY = y + 7, lowY = y + 23;
-        const bool value = m_values[i];
-
-        painter.setPen(QPen(grid, 1, Qt::DotLine));
-        painter.drawLine(x, y + 2, x, y + WaveRowHeight - 3);
-
-        if (value) painter.fillRect(x + 1, highY, WaveCellWidth - 1, lowY - highY, fill);
-
-        painter.setPen(QPen(accent, 2));
-        const int levelY = value ? highY : lowY;
-        painter.drawLine(x, levelY, x + WaveCellWidth, levelY);
-        if (column > 0 && m_values[i - 1] != value) painter.drawLine(x, highY, x, lowY);   // an edge
-
-        painter.setPen(value ? theme.componentText : theme.pin);
-        painter.drawText(QRect(x, lowY + 2, WaveCellWidth, WaveRowHeight - 25), Qt::AlignCenter, value ? u"1"_s : u"0"_s);
-    }
-}
-
-void WaveformEditor::mousePressEvent(QMouseEvent* event)
-{
-    if (event->button() != Qt::LeftButton) return;
-
-    const QPoint pos = event->position().toPoint();
-    const int column = pos.x() / WaveCellWidth;
-    const int index = (pos.y() / WaveRowHeight) * WaveColumns + column;
-    if (column >= WaveColumns || index < 0 || index >= shownSteps()) return;
-
-    m_values[index] = !m_values[index];
-    update();
-    valuesEdited(m_values);
 }
 
 //===================== PropertiesPanel ========================
@@ -321,12 +146,12 @@ PropertiesPanel::PropertiesPanel(CircuitScene* scene, QWidget* parent)
     // One page per ItemProps alternative, in order, so page index == props.index()
     m_pages = new QStackedWidget;
     m_pages->setObjectName(u"propertiesPages"_s);
-    addPage(itemKind<GateProps>, buildGatePage());
-    addPage(itemKind<RegisterProps>, buildRegisterPage());
-    addPage(itemKind<MuxProps>, buildMuxPage());
-    addPage(itemKind<SourceProps>, buildSourcePage());
-    addPage(itemKind<DisplayProps>, buildDisplayPage());
-    addPage(itemKind<BlockProps>, buildBlockPage());
+    addPage(itemKind<GateProps>(), buildGatePage());
+    addPage(itemKind<RegisterProps>(), buildRegisterPage());
+    addPage(itemKind<MuxProps>(), buildMuxPage());
+    addPage(itemKind<SourceProps>(), buildSourcePage());
+    addPage(itemKind<DisplayProps>(), buildDisplayPage());
+    addPage(itemKind<BlockProps>(), buildBlockPage());
     m_info = mutedLabel();
     m_pages->addWidget(m_info);
     m_info->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -449,14 +274,7 @@ void PropertiesPanel::load(const ItemProps& props)
     else m_nextTitle->setText(itemTitle(props));        // "Nothing selected"
     showPage(m_pages, m_kindPages[props.index()]);
 
-    std::visit(Overloaded{
-        [this](const GateProps& p)     { loadGate(p); },
-        [this](const RegisterProps& p) { loadRegister(p); },
-        [this](const MuxProps& p)      { loadMux(p); },
-        [this](const SourceProps& p)   { loadSource(p); },
-        [this](const DisplayProps& p)  { loadDisplay(p); },
-        [this](const BlockProps& p)    { loadBlock(p); },
-    }, props);
+    std::visit([this](const auto& settings) { loadPage(settings); }, props);
 }
 
 void PropertiesPanel::commit(const ItemProps& props)
@@ -481,18 +299,6 @@ void PropertiesPanel::renameSelected()
     if (!result) showMessage(result.error());
 }
 
-template <typename Props, typename Change>
-void PropertiesPanel::edit(Change&& change)
-{
-    if (m_loading) return;
-    const auto* current = std::get_if<Props>(&m_shown);
-    if (!current) return;
-
-    Props next = *current;
-    change(next);
-    commit(next);
-}
-
 //===================== Gate ========================
 
 QWidget* PropertiesPanel::buildGatePage()
@@ -501,19 +307,19 @@ QWidget* PropertiesPanel::buildGatePage()
     auto* form = makeForm(page);
 
     m_gateType = new QComboBox;
-    for (const GType type : {GType::AND, GType::NAND, GType::OR, GType::NOR, GType::XOR, GType::XNOR, GType::NOT}) {
+    for (const GateType type : {GateType::AND, GateType::NAND, GateType::OR, GateType::NOR, GateType::XOR, GateType::XNOR, GateType::NOT}) {
         m_gateType->addItem(gateTypeName(type), static_cast<int>(type));
     }
     m_gateTypeLabel = new QLabel(tr("Type"));
     m_gateType->setObjectName(u"gateType"_s);
-    m_gateInputs = makeSpin(ItemLimits::minGateInputs, ItemLimits::maxGateInputs);
+    m_gateInputs = makeSpin(GateProps::MinInputs, GateProps::DefaultMaxInputs);
     m_gateInputs->setObjectName(u"gateInputs"_s);
 
     form->addRow(m_gateTypeLabel, m_gateType);
     form->addRow(tr("Inputs"), m_gateInputs);
 
     connect(m_gateType, &QComboBox::activated, this, [this](int index) {
-        const auto type = static_cast<GType>(m_gateType->itemData(index).toInt());
+        const auto type = static_cast<GateType>(m_gateType->itemData(index).toInt());
         edit<GateProps>([type](GateProps& p) { p.type = type; });
     });
     connect(m_gateInputs, &QSpinBox::valueChanged, this, [this](int value) {
@@ -522,7 +328,7 @@ QWidget* PropertiesPanel::buildGatePage()
     return page;
 }
 
-void PropertiesPanel::loadGate(const GateProps& props)
+void PropertiesPanel::loadPage(const GateProps& props)
 {
     // New gates get their type from the toolbar buttons
     const bool placed = !m_item.isNull();
@@ -530,11 +336,11 @@ void PropertiesPanel::loadGate(const GateProps& props)
     m_gateType->setVisible(placed);
     m_gateType->setCurrentIndex(m_gateType->findData(static_cast<int>(props.type)));
 
-    const bool isNot = props.type == GType::NOT;
+    const bool isNot = props.type == GateType::NOT;
     {
         const QSignalBlocker blocker(m_gateInputs);
         if (isNot) m_gateInputs->setRange(1, 1);
-        else m_gateInputs->setRange(ItemLimits::minGateInputs, std::max(ItemLimits::maxGateInputs, props.numInputs));
+        else m_gateInputs->setRange(GateProps::MinInputs, std::max(GateProps::DefaultMaxInputs, props.numInputs));
     }
     showValue(m_gateInputs, props.numInputs);
     m_gateInputs->setEnabled(!isNot);
@@ -547,10 +353,10 @@ QWidget* PropertiesPanel::buildRegisterPage()
     auto* page = new QWidget;
     auto* form = makeForm(page);
 
-    const auto type = makeSegmented({{static_cast<int>(RType::SR), registerTypeName(RType::SR)},
-                                     {static_cast<int>(RType::JK), registerTypeName(RType::JK)},
-                                     {static_cast<int>(RType::D), registerTypeName(RType::D)},
-                                     {static_cast<int>(RType::T), registerTypeName(RType::T)}});
+    const auto type = makeSegmented({{static_cast<int>(RegisterType::SR), registerTypeName(RegisterType::SR)},
+                                     {static_cast<int>(RegisterType::JK), registerTypeName(RegisterType::JK)},
+                                     {static_cast<int>(RegisterType::D), registerTypeName(RegisterType::D)},
+                                     {static_cast<int>(RegisterType::T), registerTypeName(RegisterType::T)}});
     const auto trigger = makeSegmented({{1, tr("Flip-flop")}, {0, tr("Latch")}});
     m_regType = type.group;
     m_regTrigger = trigger.group;
@@ -566,7 +372,7 @@ QWidget* PropertiesPanel::buildRegisterPage()
     form->addRow(m_regPins);
 
     connect(m_regType, &QButtonGroup::idClicked, this, [this](int id) {
-        edit<RegisterProps>([id](RegisterProps& p) { p.type = static_cast<RType>(id); });
+        edit<RegisterProps>([id](RegisterProps& p) { p.type = static_cast<RegisterType>(id); });
     });
     connect(m_regTrigger, &QButtonGroup::idClicked, this, [this](int id) {
         edit<RegisterProps>([id](RegisterProps& p) { p.edgeTriggered = (id == 1); });
@@ -577,7 +383,7 @@ QWidget* PropertiesPanel::buildRegisterPage()
     return page;
 }
 
-void PropertiesPanel::loadRegister(const RegisterProps& props)
+void PropertiesPanel::loadPage(const RegisterProps& props)
 {
     check(m_regType, static_cast<int>(props.type));
     check(m_regTrigger, props.edgeTriggered ? 1 : 0);
@@ -586,12 +392,12 @@ void PropertiesPanel::loadRegister(const RegisterProps& props)
     // Left-edge pins in drawing order
     QStringList pins;
     switch (props.type) {
-    case RType::SR: pins << u"S"_s << u"R"_s; break;
-    case RType::JK: pins << u"J"_s << u"K"_s; break;
-    case RType::D:  pins << u"D"_s; break;
-    case RType::T:  pins << u"T"_s; break;
+    case RegisterType::SR: pins << u"S"_s << u"R"_s; break;
+    case RegisterType::JK: pins << u"J"_s << u"K"_s; break;
+    case RegisterType::D:  pins << u"D"_s; break;
+    case RegisterType::T:  pins << u"T"_s; break;
     }
-    if (props.type == RType::D || props.type == RType::T) {
+    if (props.type == RegisterType::D || props.type == RegisterType::T) {
         // Compiled code can reset asynchronously, and to 1
         QString reset = props.asyncReset ? tr("asynchronous reset") : tr("reset");
         if (props.resetValue) reset += tr(" to 1");
@@ -609,7 +415,7 @@ QWidget* PropertiesPanel::buildMuxPage()
     auto* page = new QWidget;
     auto* form = makeForm(page);
 
-    m_muxInputs = makeSpin(ItemLimits::minMuxInputs, ItemLimits::maxMuxInputs);
+    m_muxInputs = makeSpin(MuxProps::MinInputs, MuxProps::DefaultMaxInputs);
     m_muxInputs->setObjectName(u"muxInputs"_s);
     m_muxInfo = mutedLabel();
 
@@ -622,12 +428,171 @@ QWidget* PropertiesPanel::buildMuxPage()
     return page;
 }
 
-void PropertiesPanel::loadMux(const MuxProps& props)
+void PropertiesPanel::loadPage(const MuxProps& props)
 {
     showValue(m_muxInputs, props.numInputs);
-    const int selectLines = muxSelectLines(props.numInputs);
+    const int selectLines = props.selectLineCount();
     m_muxInfo->setText(selectLines == 1 ? tr("1 select line on the bottom edge picks the input.")
                                         : tr("%1 select lines on the bottom edge pick the input.").arg(selectLines));
+}
+
+namespace {
+//===================== Source value text <-> numbers ========================
+
+// Decimal, 0x or 0b; "_" may group digits (0b1010_0101); up to 64 bits
+std::expected<std::uint64_t, QString> parseNumber(const QString& input)
+{
+    QString text = input.trimmed().toLower();
+    text.remove(u'_');
+    int base = 10;
+    if (text.startsWith(u"0x"_s)) { base = 16; text = text.mid(2); }
+    else if (text.startsWith(u"0b"_s)) { base = 2; text = text.mid(2); }
+
+    bool ok = false;
+    const std::uint64_t value = text.toULongLong(&ok, base);
+    if (!ok || text.isEmpty() || text.startsWith(u'+') || text.startsWith(u'-'))
+        return std::unexpected(PropertiesPanel::tr("\"%1\" is not a whole number of 0 or more (decimal, 0x hex or 0b binary, up to 64 bits).").arg(input.trimmed()));
+    return value;
+}
+
+// Separated by commas, semicolons, spaces or new lines
+std::expected<QList<std::uint64_t>, QString> parseNumbers(const QString& text)
+{
+    static const QRegularExpression separators(u"[,;\\s]+"_s);
+    QList<std::uint64_t> values;
+    for (const QString& part : text.split(separators, Qt::SkipEmptyParts)) {
+        const auto value = parseNumber(part);
+        if (!value) return std::unexpected(value.error());
+        values.append(*value);
+        if (values.size() > SourceProps::MaxSteps)
+            return std::unexpected(PropertiesPanel::tr("A list can have at most %1 values.").arg(SourceProps::MaxSteps));
+    }
+    if (values.isEmpty()) return std::unexpected(PropertiesPanel::tr("Enter at least one value."));
+    return values;
+}
+
+std::expected<QList<bool>, QString> parseWaveform(const QString& text)
+{
+    QList<bool> values;
+    for (const QChar c : text) {
+        if (c == u'0') values.append(false);
+        else if (c == u'1') values.append(true);
+        else if (c.isSpace() || c == u',' || c == u'-' || c == u'_') continue;
+        else return std::unexpected(PropertiesPanel::tr("A waveform can only contain 0 and 1."));
+    }
+    if (values.isEmpty()) return std::unexpected(PropertiesPanel::tr("Enter at least one step."));
+    if (values.size() > SourceProps::MaxSteps)
+        return std::unexpected(PropertiesPanel::tr("A waveform can have at most %1 steps.").arg(SourceProps::MaxSteps));
+    return values;
+}
+
+QString formatWaveform(const QList<bool>& values)
+{
+    QString text;
+    text.reserve(values.size());
+    for (const bool value : values) text += value ? u'1' : u'0';
+    return text;
+}
+
+QString formatNumbers(const QList<std::uint64_t>& values)
+{
+    QStringList parts;
+    parts.reserve(values.size());
+    for (const std::uint64_t value : values) parts << QString::number(value);
+    return parts.join(u", "_s);
+}
+
+// Unless the text already means it, so typing "0x1F" isn't rewritten
+void showNumber(QLineEdit* edit, std::uint64_t value)
+{
+    const auto shown = parseNumber(edit->text());
+    if (!shown || *shown != value) edit->setText(QString::number(value));
+}
+
+}
+
+//===================== WaveformEditor ========================
+
+WaveformEditor::WaveformEditor(QWidget* parent) : QWidget(parent)
+{
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    setCursor(Qt::PointingHandCursor);
+    setToolTip(tr("Click a step to flip it"));
+}
+
+void WaveformEditor::setValues(const QList<bool>& values)
+{
+    if (m_values == values) return;
+    const int oldRows = rows();
+    m_values = values;
+    if (rows() != oldRows) updateGeometry();
+    update();
+}
+
+int WaveformEditor::shownSteps() const
+{
+    return std::min(static_cast<int>(m_values.size()), MaxShownSteps);
+}
+
+int WaveformEditor::rows() const
+{
+    return std::max(1, (shownSteps() + WaveColumns - 1) / WaveColumns);
+}
+
+QSize WaveformEditor::sizeHint() const
+{
+    return {WaveColumns * WaveCellWidth + 1, rows() * WaveRowHeight};
+}
+
+void WaveformEditor::paintEvent(QPaintEvent*)
+{
+    QPainter painter(this);
+    if (!isEnabled()) painter.setOpacity(0.45);
+
+    // A 1 is drawn like a wire carrying 1
+    const Theme& theme = currentTheme();
+    const QColor accent = theme.wireHigh;
+    const QColor grid = theme.wireLow;
+    QColor fill = accent;
+    fill.setAlpha(45);
+
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillRect(rect(), theme.canvas);
+
+    for (int i = 0; i < shownSteps(); i++) {
+        const int column = i % WaveColumns;
+        const int x = column * WaveCellWidth;
+        const int y = (i / WaveColumns) * WaveRowHeight;
+        const int highY = y + 7, lowY = y + 23;
+        const bool value = m_values[i];
+
+        painter.setPen(QPen(grid, 1, Qt::DotLine));
+        painter.drawLine(x, y + 2, x, y + WaveRowHeight - 3);
+
+        if (value) painter.fillRect(x + 1, highY, WaveCellWidth - 1, lowY - highY, fill);
+
+        painter.setPen(QPen(accent, 2));
+        const int levelY = value ? highY : lowY;
+        painter.drawLine(x, levelY, x + WaveCellWidth, levelY);
+        if (column > 0 && m_values[i - 1] != value) painter.drawLine(x, highY, x, lowY);   // an edge
+
+        painter.setPen(value ? theme.componentText : theme.pin);
+        painter.drawText(QRect(x, lowY + 2, WaveCellWidth, WaveRowHeight - 25), Qt::AlignCenter, value ? u"1"_s : u"0"_s);
+    }
+}
+
+void WaveformEditor::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton) return;
+
+    const QPoint pos = event->position().toPoint();
+    const int column = pos.x() / WaveCellWidth;
+    const int index = (pos.y() / WaveRowHeight) * WaveColumns + column;
+    if (column >= WaveColumns || index < 0 || index >= shownSteps()) return;
+
+    m_values[index] = !m_values[index];
+    update();
+    valuesEdited(m_values);
 }
 
 //===================== Source ========================
@@ -676,12 +641,12 @@ QString sourceModeInfo(SourceMode mode)
 QString sourcePreview(const SourceProps& props)
 {
     if (props.mode == SourceMode::Constant)
-        return PropertiesPanel::tr("Outputs %1").arg(sourceValueAt(props, 0));
+        return PropertiesPanel::tr("Outputs %1").arg(props.valueAt(0));
 
     constexpr int shownSteps = 8;
     QStringList values;
     for (int step = 0; step < shownSteps; step++) {
-        values << QString::number(sourceValueAt(props, std::uint64_t(step) * std::uint64_t(props.ticksPerStep)));
+        values << QString::number(props.valueAt(std::uint64_t(step) * std::uint64_t(props.ticksPerStep)));
     }
     return PropertiesPanel::tr("Steps: %1, ...").arg(values.join(u", "_s));
 }
@@ -699,11 +664,15 @@ QWidget* PropertiesPanel::buildSourcePage()
     m_sourceForm = makeForm(common);
     m_sourceMode = new QComboBox;
     m_sourceMode->setObjectName(u"sourceMode"_s);
-    for (const SourceMode mode : allSourceModes) m_sourceMode->addItem(sourceModeName(mode), static_cast<int>(mode));
-    m_sourceBits = makeSpin(1, SourceLimits::maxBits);
+    constexpr SourceMode modes[] = {
+        SourceMode::Counter, SourceMode::GrayCode, SourceMode::WalkingOne, SourceMode::Random,
+        SourceMode::List, SourceMode::Waveforms, SourceMode::Constant,
+    };
+    for (const SourceMode mode : modes) m_sourceMode->addItem(sourceModeName(mode), static_cast<int>(mode));
+    m_sourceBits = makeSpin(1, SourceProps::MaxBits);
     m_sourceBits->setObjectName(u"sourceBits"_s);
     m_sourceBits->setToolTip(tr("Output pins; each pin is one bit, lowest bit on top"));
-    m_sourceEvery = makeSpin(1, SourceLimits::maxTicksPerStep);
+    m_sourceEvery = makeSpin(1, SourceProps::MaxTicksPerStep);
     m_sourceEvery->setObjectName(u"sourceEvery"_s);
     m_sourceEvery->setToolTip(tr("A new value every this many simulation ticks"));
     m_sourceForm->addRow(tr("Mode"), m_sourceMode);
@@ -898,20 +867,16 @@ void PropertiesPanel::selectWavePin(int pin)
         : tr("Pin %1: click a step to flip it.").arg(m_wavePin));
 }
 
-void PropertiesPanel::loadSource(const SourceProps& props)
+void PropertiesPanel::loadPage(const SourceProps& props)
 {
     {
         const QSignalBlocker blocker(m_sourceMode);
         m_sourceMode->setCurrentIndex(m_sourceMode->findData(static_cast<int>(props.mode)));
     }
 
-    // Enough pins for the largest value
-    int minBits = 1;
-    if (props.mode == SourceMode::List) minBits = bitsNeeded(props.values);
-    if (props.mode == SourceMode::Constant) minBits = bitsNeeded(props.constant);
     {
         const QSignalBlocker blocker(m_sourceBits);
-        m_sourceBits->setRange(minBits, SourceLimits::maxBits);
+        m_sourceBits->setRange(props.minimumBits(), SourceProps::MaxBits);
     }
     showValue(m_sourceBits, props.bits);
     showValue(m_sourceEvery, props.ticksPerStep);
@@ -957,9 +922,9 @@ QWidget* PropertiesPanel::buildDisplayPage()
     auto* page = new QWidget;
     auto* form = makeForm(page);
 
-    m_displayInputs = makeSpin(ItemLimits::minDisplayInputs, ItemLimits::maxDisplayInputs);
+    m_displayInputs = makeSpin(DisplayProps::MinInputs, DisplayProps::DefaultMaxInputs);
     m_displayInputs->setObjectName(u"displayInputs"_s);
-    m_displayOutputs = makeSpin(ItemLimits::minDisplayOutputs, ItemLimits::maxDisplayOutputs);
+    m_displayOutputs = makeSpin(DisplayProps::MinOutputs, DisplayProps::DefaultMaxOutputs);
     m_displayOutputs->setObjectName(u"displayOutputs"_s);
 
     form->addRow(tr("Inputs"), m_displayInputs);
@@ -975,7 +940,7 @@ QWidget* PropertiesPanel::buildDisplayPage()
     return page;
 }
 
-void PropertiesPanel::loadDisplay(const DisplayProps& props)
+void PropertiesPanel::loadPage(const DisplayProps& props)
 {
     showValue(m_displayInputs, props.numInputs);
     showValue(m_displayOutputs, props.numOutputs);
@@ -1010,7 +975,7 @@ QWidget* PropertiesPanel::buildBlockPage()
     return page;
 }
 
-void PropertiesPanel::loadBlock(const BlockProps& props)
+void PropertiesPanel::loadPage(const BlockProps& props)
 {
     QStringList inputs, outputs;
     for (const BlockPort& port : props.ports) {

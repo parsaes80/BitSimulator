@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "hdlcompiler.h"
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QPlainTextEdit>
@@ -153,23 +154,23 @@ void MainWindow::setup()
     setupSearch();
     setupFiles();
 
-    ui.andButton->setGateType(GType::AND);
-    ui.orButton->setGateType(GType::OR);
-    ui.nandButton->setGateType(GType::NAND);
-    ui.norButton->setGateType(GType::NOR);
-    ui.xorButton->setGateType(GType::XOR);
-    ui.xnorButton->setGateType(GType::XNOR);
-    ui.notButton->setGateType(GType::NOT);
+    ui.andButton->setGateType(GateType::AND);
+    ui.orButton->setGateType(GateType::OR);
+    ui.nandButton->setGateType(GateType::NAND);
+    ui.norButton->setGateType(GateType::NOR);
+    ui.xorButton->setGateType(GateType::XOR);
+    ui.xnorButton->setGateType(GateType::XNOR);
+    ui.notButton->setGateType(GateType::NOT);
 
     //----- Toolbar -----
     for (GateButton* button : {ui.andButton, ui.orButton, ui.notButton, ui.nandButton,
                                ui.norButton, ui.xorButton, ui.xnorButton}) {
         connect(button, &QPushButton::clicked, scene, [scene, button] { scene->selectGateTool(button->getGateType()); });
     }
-    connect(ui.srcButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<SourceProps>); });
-    connect(ui.regButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<RegisterProps>); });
-    connect(ui.muxButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<MuxProps>); });
-    connect(ui.displayButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<DisplayProps>); });
+    connect(ui.srcButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<SourceProps>()); });
+    connect(ui.regButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<RegisterProps>()); });
+    connect(ui.muxButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<MuxProps>()); });
+    connect(ui.displayButton, &QPushButton::clicked, scene, [scene] { scene->selectTool(itemKind<DisplayProps>()); });
 
     //----- Canvas messages (copy, cut, paste) -----
     connect(ui.camera, &CircuitCanvas::statusMessage, this, [this](const QString& text, int timeoutMs) { statusBar()->showMessage(text, timeoutMs); });

@@ -735,13 +735,13 @@ QColor Theme::textOn(const QColor& background) const
     return contrast(componentText, background) >= contrast(canvas, background) ? componentText : canvas;
 }
 
-QColor Theme::gateColor(GType type) const
+QColor Theme::gateColor(GateType type) const
 {
     switch (type) {
-    case GType::AND: case GType::NAND: return andGate;
-    case GType::OR:  case GType::NOR:  return orGate;
-    case GType::XOR: case GType::XNOR: return xorGate;
-    case GType::NOT: return notGate;
+    case GateType::AND: case GateType::NAND: return andGate;
+    case GateType::OR:  case GateType::NOR:  return orGate;
+    case GateType::XOR: case GateType::XNOR: return xorGate;
+    case GateType::NOT: return notGate;
     }
     return componentText;
 }

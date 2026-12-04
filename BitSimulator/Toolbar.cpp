@@ -47,7 +47,7 @@ void GateButton::drawIcon(QPainter& painter, QSizeF)
     const QRectF body(-width / 2, -height / 2, width, height);
     drawGateSymbol(&painter, m_gateType, body);
     // NOT's name sits in the triangle's wide end
-    drawLabel(painter, m_gateType == GType::NOT ? body.translated(-body.width() / 6, 0) : body, gateTypeName(m_gateType));
+    drawLabel(painter, m_gateType == GateType::NOT ? body.translated(-body.width() / 6, 0) : body, gateTypeName(m_gateType));
 }
 
 void SourceButton::drawIcon(QPainter& painter, QSizeF size)

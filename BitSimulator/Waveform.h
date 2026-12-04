@@ -12,7 +12,7 @@
 #include <span>
 #include <vector>
 #include "CircuitCanvas.h"   // WaveSignal
-#include "general.h"
+#include "SimulationGraph.h"
 
 //===================== 1. WaveHistory ========================
 

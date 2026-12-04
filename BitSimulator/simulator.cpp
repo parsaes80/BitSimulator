@@ -5,10 +5,10 @@
 
 namespace {
 // S (J) sets, R (K) resets, both hold SR and toggle JK, neither holds
-bool setOrReset(RType type, bool stored, bool set, bool reset)
+bool setOrReset(RegisterType type, bool stored, bool set, bool reset)
 {
     if (set != reset) return set;
-    return (set && type == RType::JK) ? !stored : stored;
+    return (set && type == RegisterType::JK) ? !stored : stored;
 }
 }
 
@@ -39,31 +39,31 @@ void Simulator::processGates(u32 changedNetId) {
 
         // AND/OR families stop at the first controlling input
         switch (gate.gateType) {
-        case GType::AND:
-        case GType::NAND:
+        case GateType::AND:
+        case GateType::NAND:
             newOutput = true;
             for (u32 netId : inputs) {
                 if (!m_nets[netId]) { newOutput = false; break; }
             }
-            if (gate.gateType == GType::NAND) newOutput = !newOutput;
+            if (gate.gateType == GateType::NAND) newOutput = !newOutput;
             break;
-        case GType::OR:
-        case GType::NOR:
+        case GateType::OR:
+        case GateType::NOR:
             newOutput = false;
             for (u32 netId : inputs) {
                 if (m_nets[netId]) { newOutput = true; break; }
             }
-            if (gate.gateType == GType::NOR) newOutput = !newOutput;
+            if (gate.gateType == GateType::NOR) newOutput = !newOutput;
             break;
-        case GType::XOR:
-        case GType::XNOR:
+        case GateType::XOR:
+        case GateType::XNOR:
             newOutput = false;
             for (u32 netId : inputs) {
                 newOutput ^= (m_nets[netId] != 0);
             }
-            if (gate.gateType == GType::XNOR) newOutput = !newOutput;
+            if (gate.gateType == GateType::XNOR) newOutput = !newOutput;
             break;
-        case GType::NOT:
+        case GateType::NOT:
             newOutput = inputs.empty() ? false : !m_nets[inputs[0]];
             break;
         default:
@@ -126,7 +126,7 @@ void Simulator::processRegisters(bool firstTick) {
         const bool input1 = m_nets[reg.inID];     // D, T, S or J
         const bool input2 = m_nets[reg.InID2];    // reset of D and T, R or K
 
-        const bool hasReset = reg.regType == RType::D || reg.regType == RType::T;
+        const bool hasReset = reg.regType == RegisterType::D || reg.regType == RegisterType::T;
 
         if (hasClock) {
             // Flip-flop: rising edge when enabled; an asynchronous reset acts at once
@@ -138,18 +138,18 @@ void Simulator::processRegisters(bool firstTick) {
             }
             if (!risingEdge || (hasEnable && !enable)) continue;
             switch (reg.regType) {
-            case RType::D: reg.storedValue = input2 ? reg.resetValue : input1; break;
-            case RType::T: reg.storedValue = input2 ? reg.resetValue : (input1 != reg.storedValue); break;   // T = 1 toggles
-            case RType::SR:
-            case RType::JK: reg.storedValue = setOrReset(reg.regType, reg.storedValue, input1, input2); break;
+            case RegisterType::D: reg.storedValue = input2 ? reg.resetValue : input1; break;
+            case RegisterType::T: reg.storedValue = input2 ? reg.resetValue : (input1 != reg.storedValue); break;   // T = 1 toggles
+            case RegisterType::SR:
+            case RegisterType::JK: reg.storedValue = setOrReset(reg.regType, reg.storedValue, input1, input2); break;
             }
         } else if (!hasEnable || enable) {
             // Latch: follows its inputs while enabled; JK with J = K = 1 toggles once per tick
             switch (reg.regType) {
-            case RType::D:
-            case RType::T: reg.storedValue = input1; break;
-            case RType::SR: reg.storedValue = setOrReset(reg.regType, reg.storedValue, input1, input2); break;
-            case RType::JK:
+            case RegisterType::D:
+            case RegisterType::T: reg.storedValue = input1; break;
+            case RegisterType::SR: reg.storedValue = setOrReset(reg.regType, reg.storedValue, input1, input2); break;
+            case RegisterType::JK:
                 if (!(input1 && input2)) {
                     reg.storedValue = setOrReset(reg.regType, reg.storedValue, input1, input2);
                 } else if (!reg.toggledThisTick) {
@@ -174,7 +174,7 @@ void Simulator::tick() {
 
     const u64 tick = m_tick++;
     for (const auto& source : m_sources) {
-        const u64 value = sourceValueAt(source.props, tick);
+        const u64 value = source.props.valueAt(tick);
         for (size_t bit = 0; bit < source.outIDs.size(); bit++) {
             const u32 net = source.outIDs[bit];
             if (net == 0) {continue;}

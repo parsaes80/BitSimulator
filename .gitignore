@@ -475,3 +475,5 @@ FodyWeavers.xsd
 # Local IDE presets (Visual Studio / Qt Creator)
 CMakeUserPresets.json
 CMakePresets.json
+
+.private

@@ -28,7 +28,7 @@ using namespace Qt::StringLiterals;
 CircuitScene::CircuitScene(QObject* parent)
     : QGraphicsScene(parent)
 {
-    setSceneRect(0, 0, SceneSize::width, SceneSize::height);
+    setSceneRect(DefaultRect);
 
     m_frameTimer.setSingleShot(true);
     m_frameTimer.setTimerType(Qt::PreciseTimer);
@@ -128,13 +128,14 @@ ComponentItem* createComponent(const ItemProps& props)
     }, props);
 }
 
+}
+
 // Names with numbers in order ("data2" < "data10"); the C locale would compare bytes, so it gets English rules
-QCollator nameCollator()
+QCollator CircuitScene::nameCollator()
 {
     QCollator collator(QLocale().language() == QLocale::C ? QLocale(QLocale::English) : QLocale());
     collator.setNumericMode(true);
     return collator;
-}
 }
 
 CircuitScene::~CircuitScene()
@@ -345,8 +346,8 @@ CircuitScene::PasteResult CircuitScene::paste(QPointF centre)
         ComponentItem* from = made.value(saved.from);
         ComponentItem* to = made.value(saved.to);
         if (!from || !to) continue;
-        PortItem* fromPin = componentPins(from).value(saved.fromPin);
-        PortItem* toPin = componentPins(to).value(saved.toPin);
+        PortItem* fromPin = from->pinsInFileOrder().value(saved.fromPin);
+        PortItem* toPin = to->pinsInFileOrder().value(saved.toPin);
         if (fromPin && toPin && toPin->canConnectTo(fromPin)) addWire(fromPin, toPin);
     }
 
@@ -609,12 +610,12 @@ void CircuitScene::selectTool(std::size_t kind)
     toolChanged();
 }
 
-void CircuitScene::selectGateTool(GType gateType)
+void CircuitScene::selectGateTool(GateType gateType)
 {
-    auto gate = std::get<GateProps>(m_toolDefaults[itemKind<GateProps>]);
+    auto gate = std::get<GateProps>(m_toolDefaults[itemKind<GateProps>()]);
     gate.type = gateType;
-    m_toolDefaults[itemKind<GateProps>] = normalized(gate);
-    selectTool(itemKind<GateProps>);
+    m_toolDefaults[itemKind<GateProps>()] = gate.normalized();
+    selectTool(itemKind<GateProps>());
 }
 
 PortItem* CircuitScene::findNearestPort(const QPointF& scenePos, double threshold)
@@ -692,6 +693,8 @@ void CircuitScene::finishWireConnection(QPointF endPoint)
     addWire(startPort, endPort);
     circuitEdited();
 }
+
+//===================== Simulation graph export ========================
 
 ExportGraph CircuitScene::buildGraph()
 {
@@ -775,6 +778,160 @@ ExportGraph CircuitScene::buildGraph()
     return graph;
 }
 
+namespace {
+// Flattens blocks for the simulator; union-find joins a port bit inside with the wire outside
+struct BlockExpander {
+    const NetDesign& design;
+    ExportGraph& graph;
+    QHash<QString, QHash<int, u32>>& instanceNets;
+    QHash<QString, QHash<QString, u32>>& instanceRegisters;
+    std::vector<u32> parent;   // net 0 (constant 0) stays a root
+    u32 one = 0;               // made when first needed
+
+    u32 newNet()
+    {
+        parent.push_back(u32(parent.size()));
+        return u32(parent.size() - 1);
+    }
+    u32 find(u32 net)
+    {
+        while (parent[net] != net) net = parent[net] = parent[parent[net]];
+        return net;
+    }
+    void join(u32 a, u32 b)
+    {
+        a = find(a);
+        b = find(b);
+        if (a == b) return;
+        if (b == 0) std::swap(a, b);
+        parent[b] = a;
+    }
+    u32 constantOne()
+    {
+        if (!one) {
+            one = newNet();
+            graph.sources.emplace_back(std::vector<u32>{one}, SourceProps::constantOf(1, 1));
+        }
+        return one;
+    }
+    u32 net(QHash<int, u32>& nets, int hdlBit)
+    {
+        if (hdlBit == 0) return 0;
+        if (hdlBit == 1) return constantOne();
+        auto it = nets.find(hdlBit);
+        if (it == nets.end()) it = nets.insert(hdlBit, newNet());
+        return *it;
+    }
+
+    // `nets` holds the nets of its port bits
+    void expand(const QString& path, const NetModule& module, QHash<int, u32> nets)
+    {
+        for (const NetNode& node : module.nodes) {
+            const NodePins pins = node.pins();
+            const auto netsOf = [&](const QList<int>& bits) {
+                std::vector<u32> result;
+                for (int bit : bits) result.push_back(net(nets, bit));
+                return result;
+            };
+
+            if (const auto* gate = std::get_if<GateType>(&node.type)) {
+                graph.gates.push_back(Gate(*gate, netsOf(pins.inputs), net(nets, pins.outputs.value(0))));
+            } else if (std::holds_alternative<MuxType>(node.type)) {
+                graph.muxes.push_back(Mux(netsOf(pins.inputs), netsOf(pins.select), net(nets, pins.outputs.value(0))));
+            } else if (const auto* ff = std::get_if<FlipFlop>(&node.type)) {
+                instanceRegisters[path].insert(node.id, u32(graph.registers.size()));
+                graph.registers.emplace_back(RegisterType::D, net(nets, pins.inputs.value(0)), net(nets, pins.input2), net(nets, pins.outputs.value(0)),
+                                             net(nets, pins.clock), net(nets, pins.enable), ff->reset == FlipFlop::Reset::Async, ff->resetValue);
+            } else if (const auto* ref = std::get_if<ModuleRef>(&node.type)) {
+                const NetModule* child = design.module(ref->module);
+                if (!child) continue;
+                const QHash<QString, QList<int>> childBits = child->portBitsByName();
+                QHash<int, u32> childNets;
+                for (const NetPort& port : node.ports) {
+                    const QList<int> inner = childBits.value(port.name);
+                    for (qsizetype i = 0; i < std::min(inner.size(), port.bits.size()); i++) {
+                        join(net(childNets, inner[i]), net(nets, port.bits[i]));
+                    }
+                }
+                expand(path + u'/' + node.id, *child, std::move(childNets));
+            } else {
+                for (int bit : pins.outputs) net(nets, bit);   // module ports and the constant 1
+                for (int bit : pins.inputs) net(nets, bit);
+            }
+        }
+        instanceNets.insert(path, std::move(nets));
+    }
+
+    // Consecutive numbers for the joined nets; returns the highest
+    u32 renumber(WireMap& wires)
+    {
+        std::vector<u32> number(parent.size(), 0);
+        u32 next = 1;
+        for (u32 n = 1; n < parent.size(); n++) {
+            const u32 root = find(n);
+            if (root == 0) continue;
+            if (!number[root]) number[root] = next++;
+            number[n] = number[root];
+        }
+        const auto renumbered = [&](u32& net) { net = number[net]; };
+
+        for (Gate& gate : graph.gates) {
+            std::ranges::for_each(gate.inIDs, renumbered);
+            renumbered(gate.outID);
+        }
+        for (Mux& mux : graph.muxes) {
+            std::ranges::for_each(mux.inData, renumbered);
+            std::ranges::for_each(mux.inAddress, renumbered);
+            renumbered(mux.outID);
+        }
+        for (Register& reg : graph.registers) {
+            for (u32* net : {&reg.inID, &reg.InID2, &reg.outID, &reg.clkID, &reg.enableID}) renumbered(*net);
+        }
+        for (Source& source : graph.sources) std::ranges::for_each(source.outIDs, renumbered);
+
+        wires.net2wire.clear();
+        for (auto& [wire, net] : wires.wire2net) {
+            renumbered(net);
+            wires.net2wire[net].push_back(wire);
+        }
+        for (QHash<int, u32>& nets : instanceNets) {
+            for (u32& net : nets) renumbered(net);
+        }
+        return next - 1;
+    }
+};
+}
+
+void CircuitScene::expandBlocks(ExportGraph& graph, const QList<BlockItem*>& blocks, const std::function<u32(PortItem*)>& pinNet)
+{
+    BlockExpander expander{m_design, graph, m_instanceNets, m_instanceRegisters, {}};
+    expander.parent.resize(graph.numNets + 1);
+    for (u32 n = 0; n < expander.parent.size(); n++) expander.parent[n] = n;
+
+    for (BlockItem* block : blocks) {
+        const BlockProps& props = block->blockProps();
+        const NetModule* module = m_design.module(props.module);
+        if (!module) continue;
+
+        const QHash<QString, QList<int>> portBits = module->portBitsByName();
+        QHash<int, u32> nets;
+        qsizetype input = 0, output = 0;
+        for (const BlockPort& port : props.ports) {
+            const QList<int> bits = portBits.value(port.name);
+            const QList<PortItem*> pins = port.output ? block->getOutputPorts() : block->getInputPorts();
+            qsizetype& next = port.output ? output : input;
+            for (int i = 0; i < port.width; i++, next++) {
+                if (i >= bits.size() || next >= pins.size()) continue;
+                const u32 outside = pinNet(pins[next]);
+                const u32 inside = expander.net(nets, bits[i]);
+                if (outside || !port.output) expander.join(inside, outside);   // an unwired input reads 0
+            }
+        }
+        expander.expand(props.instance, *module, std::move(nets));
+    }
+    graph.numNets = expander.renumber(m_wireMap);
+}
+
 void CircuitScene::buildWaveSignals(ExportGraph& graph, const QList<BlockItem*>& blocks)
 {
     m_waveSignals.clear();
@@ -808,8 +965,8 @@ void CircuitScene::buildWaveSignals(ExportGraph& graph, const QList<BlockItem*>&
             if (!io || node.ports.isEmpty()) continue;
             WaveSignal signal{path, moduleName, node.id, *io == IOType::OUT, {}};
             for (int bit : node.ports.first().bits) {
-                if (bit == NetBit::One) signal.nets.push_back(WaveSignal::AlwaysOne);
-                else if (bit == NetBit::Zero) signal.nets.push_back(0);
+                if (bit == 1) signal.nets.push_back(WaveSignal::AlwaysOne);
+                else if (bit == 0) signal.nets.push_back(0);
                 else signal.nets.push_back(nets.value(bit, 0));
             }
             m_waveSignals.append(std::move(signal));
@@ -935,7 +1092,7 @@ CircuitData CircuitScene::componentsData(const QList<ComponentItem*>& components
         const auto end = [&indexOf](PortItem* pin) -> std::pair<int, int> {
             auto* component = dynamic_cast<ComponentItem*>(pin->getParent());
             if (!component || !indexOf.contains(component)) return {-1, -1};
-            return {indexOf[component], int(componentPins(component).indexOf(pin))};
+            return {indexOf[component], int(component->pinsInFileOrder().indexOf(pin))};
         };
         const auto [from, fromPin] = end(wire->getStartPort());
         const auto [to, toPin] = end(wire->getEndPort());
@@ -964,7 +1121,7 @@ std::expected<void, QString> CircuitScene::replaceCircuit(const CircuitData& dat
         const SavedWire& saved = data.wires[i];
         const auto pin = [&built](int component, int index) -> PortItem* {
             if (component < 0 || component >= int(built.size())) return nullptr;
-            return componentPins(built[component].get()).value(index);
+            return built[component]->pinsInFileOrder().value(index);
         };
         PortItem* from = pin(saved.from, saved.fromPin);
         PortItem* to = pin(saved.to, saved.toPin);
@@ -1034,17 +1191,17 @@ void CircuitScene::buildModule(const NetDesign& design, const QString& moduleNam
         for (qsizetype i = 0; i < std::min(pins.size(), bits.size()); i++) use(bits[i], pins[i]);
     };
     const auto drives = [&](const QList<PortItem*>& pins, const QList<int>& bits) {
-        pinBits(pins, bits, [&](int bit, PortItem* pin) { if (bit != NetBit::Zero) drivers.insert(bit, pin); });
+        pinBits(pins, bits, [&](int bit, PortItem* pin) { if (bit != 0) drivers.insert(bit, pin); });
     };
     const auto reads = [&](const QList<PortItem*>& pins, const QList<int>& bits) {
-        pinBits(pins, bits, [&](int bit, PortItem* pin) { if (bit != NetBit::Zero) readers.append({bit, pin}); });
+        pinBits(pins, bits, [&](int bit, PortItem* pin) { if (bit != 0) readers.append({bit, pin}); });
     };
 
     for (const NetNode& node : module->nodes) {
-        const NodePins pins = nodePins(node);
+        const NodePins pins = node.pins();
         QGraphicsObject* item = nullptr;
 
-        if (const auto props = nodeProps(node, topLevel)) {
+        if (const auto props = node.schematicProps(pins, topLevel)) {
             ComponentItem* component = createComponent(*props);
             if (auto* gate = dynamic_cast<GateItem*>(component)) {
                 reads(gate->getInputPorts(), pins.inputs);
@@ -1061,19 +1218,19 @@ void CircuitScene::buildModule(const NetDesign& design, const QString& moduleNam
                 reads(block->getInputPorts(), pins.inputs);
                 drives(block->getOutputPorts(), pins.outputs);
             } else if (auto* source = dynamic_cast<SourceItem*>(component)) {   // a module input, or the constant 1
-                source->setName(portName(node));
+                source->setName(node.portName());
                 drives(source->getOutputPorts(), pins.outputs);
             } else if (auto* display = dynamic_cast<DisplayItem*>(component)) {
-                display->setName(portName(node));
+                display->setName(node.portName());
                 reads(display->getInputPorts(), pins.inputs);
             }
             item = component;
         } else {
             // Inside a block the ports are tags at its edges
-            const bool input = isModulePort(node, IOType::IN);
-            auto* terminal = new TerminalItem(node.id, !input, int(portBits(node).size()));
-            if (input) drives(terminal->pins(), portBits(node));
-            else reads(terminal->pins(), portBits(node));
+            const bool input = node.isModulePort(IOType::IN);
+            auto* terminal = new TerminalItem(node.id, !input, int(node.portBits().size()));
+            if (input) drives(terminal->pins(), node.portBits());
+            else reads(terminal->pins(), node.portBits());
             item = terminal;
         }
 
@@ -1095,176 +1252,12 @@ void CircuitScene::buildModule(const NetDesign& design, const QString& moduleNam
     if (topLevel) circuitEdited();
 }
 
-namespace {
-// Flattens blocks for the simulator; union-find joins a port bit inside with the wire outside
-struct BlockExpander {
-    const NetDesign& design;
-    ExportGraph& graph;
-    QHash<QString, QHash<int, u32>>& instanceNets;
-    QHash<QString, QHash<QString, u32>>& instanceRegisters;
-    std::vector<u32> parent;   // net 0 (constant 0) stays a root
-    u32 one = 0;               // made when first needed
-
-    u32 newNet()
-    {
-        parent.push_back(u32(parent.size()));
-        return u32(parent.size() - 1);
-    }
-    u32 find(u32 net)
-    {
-        while (parent[net] != net) net = parent[net] = parent[parent[net]];
-        return net;
-    }
-    void join(u32 a, u32 b)
-    {
-        a = find(a);
-        b = find(b);
-        if (a == b) return;
-        if (b == 0) std::swap(a, b);
-        parent[b] = a;
-    }
-    u32 constantOne()
-    {
-        if (!one) {
-            one = newNet();
-            graph.sources.emplace_back(std::vector<u32>{one}, SourceProps::constantOf(1, 1));
-        }
-        return one;
-    }
-    u32 net(QHash<int, u32>& nets, int bit)
-    {
-        if (bit == NetBit::Zero) return 0;
-        if (bit == NetBit::One) return constantOne();
-        auto it = nets.find(bit);
-        if (it == nets.end()) it = nets.insert(bit, newNet());
-        return *it;
-    }
-
-    static QHash<QString, QList<int>> portBits(const NetModule& module)
-    {
-        QHash<QString, QList<int>> bits;
-        for (const NetNode& node : module.nodes) {
-            if (!std::holds_alternative<IOType>(node.type) || node.ports.isEmpty()) continue;
-            bits.insert(node.id, node.ports.first().bits);
-        }
-        return bits;
-    }
-
-    // `nets` holds the nets of its port bits
-    void expand(const QString& path, const NetModule& module, QHash<int, u32> nets)
-    {
-        for (const NetNode& node : module.nodes) {
-            const NodePins pins = nodePins(node);
-            const auto netsOf = [&](const QList<int>& bits) {
-                std::vector<u32> result;
-                for (int bit : bits) result.push_back(net(nets, bit));
-                return result;
-            };
-
-            if (const auto* gate = std::get_if<GType>(&node.type)) {
-                graph.gates.push_back(Gate(*gate, netsOf(pins.inputs), net(nets, pins.outputs.value(0))));
-            } else if (std::holds_alternative<MType>(node.type)) {
-                graph.muxes.push_back(Mux(netsOf(pins.inputs), netsOf(pins.select), net(nets, pins.outputs.value(0))));
-            } else if (const auto* ff = std::get_if<FlipFlop>(&node.type)) {
-                instanceRegisters[path].insert(node.id, u32(graph.registers.size()));
-                graph.registers.emplace_back(RType::D, net(nets, pins.inputs.value(0)), net(nets, pins.input2), net(nets, pins.outputs.value(0)),
-                                             net(nets, pins.clock), net(nets, pins.enable), ff->reset == FlipFlop::Reset::Async, ff->resetValue);
-            } else if (const auto* ref = std::get_if<ModuleRef>(&node.type)) {
-                const NetModule* child = design.module(ref->module);
-                if (!child) continue;
-                const QHash<QString, QList<int>> childBits = portBits(*child);
-                QHash<int, u32> childNets;
-                for (const NetPort& port : node.ports) {
-                    const QList<int> inner = childBits.value(port.name);
-                    for (qsizetype i = 0; i < std::min(inner.size(), port.bits.size()); i++) {
-                        join(net(childNets, inner[i]), net(nets, port.bits[i]));
-                    }
-                }
-                expand(path + u'/' + node.id, *child, std::move(childNets));
-            } else {
-                for (int bit : pins.outputs) net(nets, bit);   // module ports and the constant 1
-                for (int bit : pins.inputs) net(nets, bit);
-            }
-        }
-        instanceNets.insert(path, std::move(nets));
-    }
-
-    // Consecutive numbers for the joined nets; returns the highest
-    u32 renumber(WireMap& wires)
-    {
-        std::vector<u32> number(parent.size(), 0);
-        u32 next = 1;
-        for (u32 n = 1; n < parent.size(); n++) {
-            const u32 root = find(n);
-            if (root == 0) continue;
-            if (!number[root]) number[root] = next++;
-            number[n] = number[root];
-        }
-        const auto renumbered = [&](u32& net) { net = number[net]; };
-
-        for (Gate& gate : graph.gates) {
-            std::ranges::for_each(gate.inIDs, renumbered);
-            renumbered(gate.outID);
-        }
-        for (Mux& mux : graph.muxes) {
-            std::ranges::for_each(mux.inData, renumbered);
-            std::ranges::for_each(mux.inAddress, renumbered);
-            renumbered(mux.outID);
-        }
-        for (Register& reg : graph.registers) {
-            for (u32* net : {&reg.inID, &reg.InID2, &reg.outID, &reg.clkID, &reg.enableID}) renumbered(*net);
-        }
-        for (Source& source : graph.sources) std::ranges::for_each(source.outIDs, renumbered);
-
-        wires.net2wire.clear();
-        for (auto& [wire, net] : wires.wire2net) {
-            renumbered(net);
-            wires.net2wire[net].push_back(wire);
-        }
-        for (QHash<int, u32>& nets : instanceNets) {
-            for (u32& net : nets) renumbered(net);
-        }
-        return next - 1;
-    }
-};
-}
-
-void CircuitScene::expandBlocks(ExportGraph& graph, const QList<BlockItem*>& blocks, const std::function<u32(PortItem*)>& pinNet)
-{
-    BlockExpander expander{m_design, graph, m_instanceNets, m_instanceRegisters, {}};
-    expander.parent.resize(graph.numNets + 1);
-    for (u32 n = 0; n < expander.parent.size(); n++) expander.parent[n] = n;
-
-    for (BlockItem* block : blocks) {
-        const BlockProps& props = block->blockProps();
-        const NetModule* module = m_design.module(props.module);
-        if (!module) continue;
-
-        const QHash<QString, QList<int>> portBits = BlockExpander::portBits(*module);
-        QHash<int, u32> nets;
-        qsizetype input = 0, output = 0;
-        for (const BlockPort& port : props.ports) {
-            const QList<int> bits = portBits.value(port.name);
-            const QList<PortItem*> pins = port.output ? block->getOutputPorts() : block->getInputPorts();
-            qsizetype& next = port.output ? output : input;
-            for (int i = 0; i < port.width; i++, next++) {
-                if (i >= bits.size() || next >= pins.size()) continue;
-                const u32 outside = pinNet(pins[next]);
-                const u32 inside = expander.net(nets, bits[i]);
-                if (outside || !port.output) expander.join(inside, outside);   // an unwired input reads 0
-            }
-        }
-        expander.expand(props.instance, *module, std::move(nets));
-    }
-    graph.numNets = expander.renumber(m_wireMap);
-}
-
 void CircuitScene::showInstanceValues(const QString& path, CircuitScene* view) const
 {
     const QHash<int, u32> nets = m_instanceNets.value(path);
     const QHash<QString, u32> registers = m_instanceRegisters.value(path);
     const auto valueOf = [&](int bit) {
-        if (bit == NetBit::One) return true;
+        if (bit == 1) return true;
         const u32 net = nets.value(bit, 0);
         return net != 0 && net < m_lastNetValues.size() && m_lastNetValues[net] != 0;
     };

@@ -146,7 +146,7 @@ void ComponentItem::updateWires() const
 //===================== GateItem   ========================
 
 GateItem::GateItem(const GateProps& props, QGraphicsItem* parent)
-    : ComponentItem(parent), m_props(normalized(props))
+    : ComponentItem(parent), m_props(props.normalized())
 {
     m_outputPort = new PortItem(PortType::OUT, this);
     resizePorts(m_inputPorts, m_props.numInputs, PortType::IN);
@@ -158,7 +158,7 @@ ComponentItem::EditResult GateItem::setProps(const ItemProps& props)
     const auto* requested = std::get_if<GateProps>(&props);
     if (!requested) return std::unexpected(tr("These properties do not belong to a gate."));
 
-    const GateProps next = normalized(*requested);
+    const GateProps next = requested->normalized();
     if (auto ok = checkRemovable(m_inputPorts, next.numInputs, tr("Input")); !ok) return ok;
 
     prepareGeometryChange();
@@ -179,7 +179,7 @@ void GateItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
     drawGateSymbol(painter, m_props.type, m_rect);
 }
 
-void drawGateSymbol(QPainter* painter, GType type, const QRectF& body)
+void drawGateSymbol(QPainter* painter, GateType type, const QRectF& body)
 {
     const double halfWidth = body.width() / 2, halfHeight = body.height() / 2;
     painter->save();
@@ -188,21 +188,21 @@ void drawGateSymbol(QPainter* painter, GType type, const QRectF& body)
     QPainterPath shape;
     shape.moveTo(-halfWidth, -halfHeight);
     switch (type) {
-    case GType::AND:
-    case GType::NAND:
+    case GateType::AND:
+    case GateType::NAND:
         shape.lineTo(0, -halfHeight);
         shape.arcTo(0, -halfHeight, halfWidth, body.height(), 90, -180);
         shape.lineTo(-halfWidth, halfHeight);
         break;
-    case GType::OR:
-    case GType::NOR:
-    case GType::XOR:
-    case GType::XNOR:
+    case GateType::OR:
+    case GateType::NOR:
+    case GateType::XOR:
+    case GateType::XNOR:
         shape.quadTo(-halfWidth / 2, 0, -halfWidth, halfHeight);
         shape.lineTo(halfWidth / 2, halfHeight);
         shape.quadTo(body.width() * 3 / 4, 0, halfWidth / 2, -halfHeight);
         break;
-    case GType::NOT:
+    case GateType::NOT:
         shape.lineTo(-halfWidth, halfHeight);
         shape.lineTo(halfWidth, 0);
         break;
@@ -210,14 +210,14 @@ void drawGateSymbol(QPainter* painter, GType type, const QRectF& body)
     shape.closeSubpath();
     painter->drawPath(shape);
 
-    if (type == GType::XOR || type == GType::XNOR) {
+    if (type == GateType::XOR || type == GateType::XNOR) {
         const double offset = body.width() * 0.1;
         QPainterPath curve;
         curve.moveTo(-halfWidth - offset, -halfHeight * 0.9);
         curve.quadTo(-halfWidth * 0.6, 0, -halfWidth - offset, halfHeight * 0.9);
         painter->strokePath(curve, painter->pen());
     }
-    if (type == GType::NAND || type == GType::NOR || type == GType::XNOR) {
+    if (type == GateType::NAND || type == GateType::NOR || type == GateType::XNOR) {
         const Theme& theme = currentTheme();
         QPen pen = painter->pen();
         pen.setColor(theme.inversion);
@@ -244,9 +244,9 @@ void GateItem::layoutPorts()
         inputPort->setPos(-halfWidth, currHeight);
     }
 
-    bool hasNotBubble = (m_props.type == GType::NAND ||
-                         m_props.type == GType::NOR ||
-                         m_props.type == GType::XNOR);
+    bool hasNotBubble = (m_props.type == GateType::NAND ||
+                         m_props.type == GateType::NOR ||
+                         m_props.type == GateType::XNOR);
 
     m_outputPort->setPos(hasNotBubble ? halfWidth + 14 : halfWidth, 0);   // room for the bubble
 
@@ -428,7 +428,7 @@ void drawName(QPainter* painter, const QRectF& rect, const QString& name, const 
 //===================== SourceItem ========================
 
 SourceItem::SourceItem(const SourceProps& props, QGraphicsItem* parent)
-    : ComponentItem(parent), m_props(normalized(props))
+    : ComponentItem(parent), m_props(props.normalized())
 {
     resizePorts(m_outputPorts, m_props.bits, PortType::OUT);
     layoutPorts();
@@ -439,7 +439,7 @@ ComponentItem::EditResult SourceItem::setProps(const ItemProps& props)
     const auto* requested = std::get_if<SourceProps>(&props);
     if (!requested) return std::unexpected(tr("These properties do not belong to a source."));
 
-    const SourceProps next = normalized(*requested);
+    const SourceProps next = requested->normalized();
     if (auto ok = checkRemovable(m_outputPorts, next.bits, tr("Output")); !ok) return ok;
 
     prepareGeometryChange();
@@ -491,7 +491,7 @@ void SourceItem::setName(const QString& name)
 void SourceItem::setTick(u64 tick)
 {
     if (tick == m_tick) return;
-    const bool changed = sourceValueAt(m_props, tick) != value();
+    const bool changed = m_props.valueAt(tick) != value();
     m_tick = tick;
     if (changed) update();
 }
@@ -519,7 +519,7 @@ void SourceItem::layoutPorts()
 //===================== RegisterItem ========================
 
 RegisterItem::RegisterItem(const RegisterProps& props, QGraphicsItem* parent)
-    : ComponentItem(parent), m_props(normalized(props))
+    : ComponentItem(parent), m_props(props)
 {
     const QSizeF size = componentSize(m_props);
     m_rect = QRectF(-size.width() / 2, -size.height() / 2, size.width(), size.height());
@@ -538,12 +538,17 @@ QList<PortItem*> RegisterItem::ports() const
     return all;
 }
 
+QList<PortItem*> RegisterItem::pinsInFileOrder() const
+{
+    return {m_inputPortOne, m_inputPortTwo, m_clkPort, m_readEnbPort, m_outputPort};
+}
+
 ComponentItem::EditResult RegisterItem::setProps(const ItemProps& props)
 {
     const auto* requested = std::get_if<RegisterProps>(&props);
     if (!requested) return std::unexpected(tr("These properties do not belong to a register."));
 
-    const RegisterProps next = normalized(*requested);
+    const RegisterProps next = *requested;
     if (auto ok = checkRemovable(m_clkPort, next.edgeTriggered, tr("clock")); !ok) return ok;
     if (auto ok = checkRemovable(m_readEnbPort, next.hasEnable, tr("enable")); !ok) return ok;
 
@@ -600,14 +605,14 @@ void RegisterItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* opti
 //===================== MuxItem ========================
 
 MuxItem::MuxItem(const MuxProps& props, QGraphicsItem* parent)
-    : ComponentItem(parent), m_props(normalized(props))
+    : ComponentItem(parent), m_props(props.normalized())
 {
     const QSizeF size = componentSize(m_props);
     m_rect = QRectF(-size.width() / 2, -size.height() / 2, size.width(), size.height());
 
     m_outputPort = new PortItem(PortType::OUT, this);
     resizePorts(m_inputDataPorts, m_props.numInputs, PortType::IN);
-    resizePorts(m_inputAddressPorts, muxSelectLines(m_props.numInputs), PortType::IN);
+    resizePorts(m_inputAddressPorts, m_props.selectLineCount(), PortType::IN);
     layoutPorts();
 }
 
@@ -616,8 +621,8 @@ ComponentItem::EditResult MuxItem::setProps(const ItemProps& props)
     const auto* requested = std::get_if<MuxProps>(&props);
     if (!requested) return std::unexpected(tr("These properties do not belong to a multiplexer."));
 
-    const MuxProps next = normalized(*requested);
-    const int selectLines = muxSelectLines(next.numInputs);
+    const MuxProps next = requested->normalized();
+    const int selectLines = next.selectLineCount();
     if (auto ok = checkRemovable(m_inputDataPorts, next.numInputs, tr("Input")); !ok) return ok;
     if (auto ok = checkRemovable(m_inputAddressPorts, selectLines, tr("Select line")); !ok) return ok;
 
@@ -679,7 +684,7 @@ void MuxItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, Q
 //===================== DisplayItem ========================
 
 DisplayItem::DisplayItem(const DisplayProps& props, QGraphicsItem* parent)
-    : ComponentItem(parent), m_props(normalized(props))
+    : ComponentItem(parent), m_props(props.normalized())
 {
     resizePorts(m_inputPorts, m_props.numInputs, PortType::IN);
     resizePorts(m_outputPorts, m_props.numOutputs, PortType::OUT);
@@ -691,7 +696,7 @@ ComponentItem::EditResult DisplayItem::setProps(const ItemProps& props)
     const auto* requested = std::get_if<DisplayProps>(&props);
     if (!requested) return std::unexpected(tr("These properties do not belong to a display."));
 
-    const DisplayProps next = normalized(*requested);
+    const DisplayProps next = requested->normalized();
     if (auto ok = checkRemovable(m_inputPorts, next.numInputs, tr("Input")); !ok) return ok;
     if (auto ok = checkRemovable(m_outputPorts, next.numOutputs, tr("Output")); !ok) return ok;
 
@@ -916,18 +921,18 @@ QSizeF componentSize(const ItemProps& props, const QString& name)
         double header;
         QSizeF operator()(const GateProps& p) const
         {
-            const GateProps gate = normalized(p);
-            return {50, gate.type == GType::NOT ? 44.0 : 44.0 + (gate.numInputs - 2) * 10.0};
+            const GateProps gate = p.normalized();
+            return {50, gate.type == GateType::NOT ? 44.0 : 44.0 + (gate.numInputs - 2) * 10.0};
         }
         QSizeF operator()(const RegisterProps&) const { return {40, 60}; }
         QSizeF operator()(const MuxProps&) const { return {40, 60}; }
         QSizeF operator()(const SourceProps& p) const
         {
-            return {std::max(30.0, named), 30.0 + (normalized(p).bits - 1) * 10.0 + header};
+            return {std::max(30.0, named), 30.0 + (p.normalized().bits - 1) * 10.0 + header};
         }
         QSizeF operator()(const DisplayProps& p) const
         {
-            const DisplayProps display = normalized(p);
+            const DisplayProps display = p.normalized();
             return {std::max(46.0, named), 46.0 + std::max(display.numInputs, display.numOutputs) * 8.0 + header};
         }
         QSizeF operator()(const BlockProps& p) const

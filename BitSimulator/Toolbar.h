@@ -1,6 +1,6 @@
 #pragma once
 #include <QPushButton>
-#include "general.h"
+#include "ComponentTypes.h"
 
 class QPainter;
 
@@ -23,14 +23,14 @@ class GateButton : public ToolbarButton {
     Q_OBJECT
 public:
     using ToolbarButton::ToolbarButton;
-    GType getGateType() const { return m_gateType; }
-    void setGateType(GType gateType) { m_gateType = gateType; update(); }
+    GateType getGateType() const { return m_gateType; }
+    void setGateType(GateType gateType) { m_gateType = gateType; update(); }
 
 protected:
     void drawIcon(QPainter& painter, QSizeF size) override;
 
 private:
-    GType m_gateType = GType::AND;
+    GateType m_gateType = GateType::AND;
 };
 
 class SourceButton : public ToolbarButton {

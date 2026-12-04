@@ -6,7 +6,8 @@
 #include <QPointF>
 #include <QString>
 #include <expected>
-#include "hdlcompiler.h"   // NetDesign, Items.h
+#include "NetDesign.h"
+#include "ItemProps.h"
 
 struct SavedComponent {
     ItemProps props;
@@ -16,7 +17,7 @@ struct SavedComponent {
 };
 
 struct SavedWire {
-    int from = -1, fromPin = -1;   // component index, index in componentPins()
+    int from = -1, fromPin = -1;   // component index, index in pinsInFileOrder()
     int to = -1, toPin = -1;
     bool operator==(const SavedWire&) const = default;
 };
@@ -29,9 +30,6 @@ struct CircuitData {
 
 inline constexpr int CircuitFileVersion = 1;
 inline constexpr const char* CircuitFileSuffix = "bitsim";
-
-// Every pin of a component in a fixed order; absent optional pins stay as null, so indices don't shift
-QList<PortItem*> componentPins(ComponentItem* item);
 
 QByteArray circuitToJson(const CircuitData& data);
 // Error: why the file can't be read
