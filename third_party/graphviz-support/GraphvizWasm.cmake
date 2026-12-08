@@ -20,8 +20,8 @@ ExternalProject_Add(graphviz_wasm
     BINARY_DIR ${GRAPHVIZ_WASM_DIR}
     DOWNLOAD_COMMAND ""
     UPDATE_COMMAND ""
-    PATCH_COMMAND ${CMAKE_COMMAND} -DSOURCE=${GRAPHVIZ_SOURCE_DIR}
-                  -DPATCH=${GRAPHVIZ_SUPPORT_DIR}/ns-compact-arrays.patch
+    PATCH_COMMAND ${CMAKE_COMMAND} -DSOURCE=${GRAPHVIZ_SOURCE_DIR} -DPATCH_DIR=${GRAPHVIZ_SUPPORT_DIR}
+                  -DPATCHES=ns-compact-arrays,mincross-ns-splines
                   -P ${GRAPHVIZ_SUPPORT_DIR}/apply_patch.cmake
     CMAKE_ARGS
         # Emscripten's own toolchain: Qt's needs EMSDK, which this separate configure would not have

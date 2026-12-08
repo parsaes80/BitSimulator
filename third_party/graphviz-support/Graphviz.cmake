@@ -1,4 +1,4 @@
-# Builds a static, faster dot (ns-compact-arrays.patch, LTO, GCC PGO, no Pango) for copy_graphviz_dot
+# Builds a static, faster dot (ns-compact-arrays.patch, mincross-ns-splines.patch, LTO, GCC PGO, no Pango) for copy_graphviz_dot
 
 include(ExternalProject)
 
@@ -112,11 +112,8 @@ ExternalProject_Add(graphviz_dot
     BINARY_DIR ${GRAPHVIZ_BINARY_DIR}
     DOWNLOAD_COMMAND ""
     UPDATE_COMMAND ""
-    PATCH_COMMAND ${CMAKE_COMMAND} -DSOURCE=${GRAPHVIZ_SOURCE_DIR}
-                  -DPATCH=${GRAPHVIZ_SUPPORT_DIR}/ns-compact-arrays.patch
-                  -P ${GRAPHVIZ_SUPPORT_DIR}/apply_patch.cmake
-          COMMAND ${CMAKE_COMMAND} -DSOURCE=${GRAPHVIZ_SOURCE_DIR}
-                  -DPATCH=${GRAPHVIZ_SUPPORT_DIR}/no-gdiplus.patch
+    PATCH_COMMAND ${CMAKE_COMMAND} -DSOURCE=${GRAPHVIZ_SOURCE_DIR} -DPATCH_DIR=${GRAPHVIZ_SUPPORT_DIR}
+                  -DPATCHES=ns-compact-arrays,mincross-ns-splines,no-gdiplus
                   -P ${GRAPHVIZ_SUPPORT_DIR}/apply_patch.cmake
     CMAKE_ARGS ${GRAPHVIZ_OPTIONS} ${first_build_flags}
     BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target dot

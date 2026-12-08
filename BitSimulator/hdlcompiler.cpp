@@ -216,7 +216,8 @@ QString dotGraphOf(const NetModule& module, bool topLevel)
 
     QString text;
     QTextStream out(&text);
-    out << "digraph m {\nrankdir=LR;\nnode [shape=record, fontsize=10, height=0.4];\n";
+    // splines=none: only node positions are read, so dot skips routing the edges
+    out << "digraph m {\nrankdir=LR;\nsplines=none;\nnode [shape=record, fontsize=10, height=0.4];\n";
     for (int n = 0; n < module.nodes.size(); n++) {
         const NetNode& node = module.nodes[n];
         const int inputs = static_cast<int>(inputBitsOf(node).size());

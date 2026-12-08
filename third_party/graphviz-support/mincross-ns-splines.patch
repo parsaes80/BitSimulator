@@ -1,0 +1,513 @@
+diff --git a/lib/common/ns.c b/lib/common/ns.c
+index d98d60f..39a8066 100644
+--- a/lib/common/ns.c
++++ b/lib/common/ns.c
+@@ -894,6 +894,11 @@ typedef struct {
+   int tail, head, minlen, cutvalue, tree_index;
+ } ns_edge_t;
+ 
++/// one node on the `a_dfs_range` walk
++typedef struct {
++  int v, par, lim, out_i, in_i;
++} ns_dfs_frame_t;
++
+ typedef struct {
+   // nodes, in GD_nlist order, plus one past the end for its out_start / in_start
+   int n;
+@@ -914,6 +919,7 @@ typedef struct {
+   int search_size;
+   // scratch for the tree walks
+   int *stack, *stack_out_i, *stack_in_i;
++  ns_dfs_frame_t *dfs_stack; ///< `n + 1` frames, reused by every pivot
+ } ns_arrays_t;
+ 
+ #define A_SLACK(a, e) ((a)->nd[(a)->ed[e].head].rank - (a)->nd[(a)->ed[e].tail].rank - (a)->ed[e].minlen)
+@@ -938,6 +944,7 @@ static void ns_load(ns_arrays_t *a, network_simplex_ctx_t *ctx) {
+   a->stack = gv_calloc((size_t)n + 1, sizeof(int));
+   a->stack_out_i = gv_calloc((size_t)n + 1, sizeof(int));
+   a->stack_in_i = gv_calloc((size_t)n + 1, sizeof(int));
++  a->dfs_stack = gv_calloc((size_t)n + 1, sizeof(ns_dfs_frame_t));
+ 
+   // Nodes. Their index is parked in ND_low (copied first) until ns_store().
+   int v_i = 0;
+@@ -1031,6 +1038,7 @@ static void ns_store(ns_arrays_t *a, network_simplex_ctx_t *ctx) {
+   free(a->tree_in);
+   free(a->tree);
+   free(a->stack); free(a->stack_out_i); free(a->stack_in_i);
++  free(a->dfs_stack);
+ }
+ 
+ /// leave_edge()
+@@ -1255,17 +1263,13 @@ static void a_exchange_tree_edges(ns_arrays_t *a, int e, int f) {
+ static void a_dfs_range(ns_arrays_t *a, int v, int par, int low) {
+   if (a->nd[v].par == par && a->nd[v].low == low)
+     return;
+-  // per node on the walk: its parent edge, the running label, and how far its tree lists are done
+-  typedef struct {
+-    int v, par, lim, out_i, in_i;
+-  } st_t;
+-  LIST(st_t) todo = {0};
++  ns_dfs_frame_t *const todo = a->dfs_stack;
++  int top = 0;
+   a->nd[v].par = par;
+   a->nd[v].low = low;
+-  const st_t root = {.v = v, .par = par, .lim = low};
+-  LIST_PUSH_BACK(&todo, root);
+-  while (!LIST_IS_EMPTY(&todo)) {
+-    st_t *const s = LIST_BACK(&todo);
++  todo[top++] = (ns_dfs_frame_t){.v = v, .par = par, .lim = low};
++  while (top > 0) {
++    ns_dfs_frame_t *const s = &todo[top - 1];
+     const int u = s->v;
+     bool processed_child = false;
+     while (s->out_i < a->nd[u].tree_out_n) {
+@@ -1277,8 +1281,7 @@ static void a_dfs_range(ns_arrays_t *a, int v, int par, int low) {
+         } else {
+           a->nd[n].par = e;
+           a->nd[n].low = s->lim;
+-          const st_t next = {.v = n, .par = e, .lim = s->lim};
+-          LIST_PUSH_BACK(&todo, next);
++          todo[top++] = (ns_dfs_frame_t){.v = n, .par = e, .lim = s->lim};
+         }
+         processed_child = true;
+         break;
+@@ -1295,8 +1298,7 @@ static void a_dfs_range(ns_arrays_t *a, int v, int par, int low) {
+         } else {
+           a->nd[n].par = e;
+           a->nd[n].low = s->lim;
+-          const st_t next = {.v = n, .par = e, .lim = s->lim};
+-          LIST_PUSH_BACK(&todo, next);
++          todo[top++] = (ns_dfs_frame_t){.v = n, .par = e, .lim = s->lim};
+         }
+         processed_child = true;
+         break;
+@@ -1306,11 +1308,10 @@ static void a_dfs_range(ns_arrays_t *a, int v, int par, int low) {
+       continue;
+     a->nd[u].lim = s->lim;
+     const int lim = s->lim;
+-    LIST_DROP_BACK(&todo);
+-    if (!LIST_IS_EMPTY(&todo))
+-      LIST_BACK(&todo)->lim = lim + 1;
++    top--;
++    if (top > 0)
++      todo[top - 1].lim = lim + 1;
+   }
+-  LIST_FREE(&todo);
+ }
+ 
+ /// update()
+diff --git a/lib/dotgen/mincross.c b/lib/dotgen/mincross.c
+index 111c56a..fd83d94 100644
+--- a/lib/dotgen/mincross.c
++++ b/lib/dotgen/mincross.c
+@@ -584,42 +584,192 @@ static bool left2right(graph_t *g, node_t *v, node_t *w) {
+   return matrix_get(M, (size_t)flatindex(v), (size_t)flatindex(w));
+ }
+ 
+-static int64_t in_cross(node_t *v, node_t *w) {
+-  edge_t **e1, **e2;
+-  int inv, t;
+-  int64_t cross = 0;
++/// an edge as the crossing count sees it; the neighbor's order is read live
++typedef struct {
++  const int *order; ///< `&ND_order` of the neighbor in the adjacent rank
++  double port_x;    ///< breaks ties between edges to the same neighbor
++  int weight;       ///< `ED_xpenalty`
++} cross_edge_t;
++
++/// a `cross_edge_t` with its neighbor's order read, for sorting
++typedef struct {
++  int order;
++  double port_x;
++  int weight;
++} cross_key_t;
+ 
+-  for (e2 = ND_in(w).list; *e2; e2++) {
+-    int cnt = ED_xpenalty(*e2);
++typedef struct {
++  size_t start, size;
++} edge_span_t;
+ 
+-    inv = ND_order(agtail(*e2));
++typedef struct {
++  size_t start, size;
++  size_t stamp; ///< equals `cross_cache_t.stamp` when built in this step
++} key_span_t;
+ 
+-    for (e1 = ND_in(v).list; *e1; e1++) {
+-      t = ND_order(agtail(*e1)) - inv;
+-      if (t > 0 || (t == 0 && ED_tail_port(*e1).p.x > ED_tail_port(*e2).p.x))
+-        cross += ED_xpenalty(*e1) * cnt;
++/// edges gathered per `transpose` call and sorted keys per `transpose_step`
++typedef struct {
++  int minrank;
++  int nranks;
++  cross_edge_t *edges;
++  edge_span_t **spans[2]; ///< [side][rank - minrank][position]; side 0 is in
++  cross_key_t *keys;
++  size_t keys_size, keys_capacity;
++  key_span_t *key_spans[2]; ///< [side][position] in the current step's rank
++  size_t stamp;
++} cross_cache_t;
++
++/// below this many edge pairs, a direct loop beats sorting
++enum { CROSS_MERGE_MIN_PAIRS = 64 };
++
++static cross_edge_t cross_edge(int side, edge_t *e) {
++  if (side == 0)
++    return (cross_edge_t){.order = &ND_order(agtail(e)),
++                          .port_x = ED_tail_port(e).p.x,
++                          .weight = ED_xpenalty(e)};
++  return (cross_edge_t){.order = &ND_order(aghead(e)),
++                        .port_x = ED_head_port(e).p.x,
++                        .weight = ED_xpenalty(e)};
++}
++
++static void cross_cache_init(cross_cache_t *c, graph_t *g) {
++  *c = (cross_cache_t){.minrank = GD_minrank(g),
++                       .nranks = GD_maxrank(g) - GD_minrank(g) + 1};
++  size_t total = 0, widest = 0;
++  for (int r = GD_minrank(g); r <= GD_maxrank(g); r++) {
++    widest = MAX(widest, (size_t)GD_rank(g)[r].n);
++    for (int i = 0; i < GD_rank(g)[r].n; i++) {
++      node_t *const v = GD_rank(g)[r].v[i];
++      total += ND_in(v).size + ND_out(v).size;
+     }
+   }
+-  return cross;
++  c->edges = gv_calloc(total, sizeof(cross_edge_t));
++  size_t k = 0;
++  for (int side = 0; side < 2; side++) {
++    c->spans[side] = gv_calloc((size_t)c->nranks, sizeof(edge_span_t *));
++    c->key_spans[side] = gv_calloc(widest, sizeof(key_span_t));
++  }
++  for (int r = GD_minrank(g); r <= GD_maxrank(g); r++) {
++    const int n = GD_rank(g)[r].n;
++    for (int side = 0; side < 2; side++) {
++      edge_span_t *const spans = gv_calloc((size_t)n, sizeof(edge_span_t));
++      c->spans[side][r - c->minrank] = spans;
++      for (int i = 0; i < n; i++) {
++        node_t *const v = GD_rank(g)[r].v[i];
++        const elist el = side == 0 ? ND_in(v) : ND_out(v);
++        spans[i] = (edge_span_t){.start = k, .size = el.size};
++        for (size_t j = 0; j < el.size; j++)
++          c->edges[k++] = cross_edge(side, el.list[j]);
++      }
++    }
++  }
++}
++
++static void cross_cache_free(cross_cache_t *c) {
++  for (int side = 0; side < 2; side++) {
++    for (int r = 0; r < c->nranks; r++)
++      free(c->spans[side][r]);
++    free(c->spans[side]);
++    free(c->key_spans[side]);
++  }
++  free(c->edges);
++  free(c->keys);
+ }
+ 
+-static int out_cross(node_t *v, node_t *w) {
+-  edge_t **e1, **e2;
+-  int inv, cross = 0, t;
++/// start a `transpose_step`, discarding sorted keys of the previous one
++static void cross_cache_begin(cross_cache_t *c) {
++  c->keys_size = 0;
++  c->stamp++;
++}
+ 
+-  for (e2 = ND_out(w).list; *e2; e2++) {
+-    int cnt = ED_xpenalty(*e2);
+-    inv = ND_order(aghead(*e2));
++/// follow an exchange of the nodes at positions i and i + 1 of rank r
++static void cross_cache_swap(cross_cache_t *c, int r, int i) {
++  for (int side = 0; side < 2; side++) {
++    edge_span_t *const spans = c->spans[side][r - c->minrank];
++    SWAP(&spans[i], &spans[i + 1]);
++    SWAP(&c->key_spans[side][i], &c->key_spans[side][i + 1]);
++  }
++}
+ 
+-    for (e1 = ND_out(v).list; *e1; e1++) {
+-      t = ND_order(aghead(*e1)) - inv;
+-      if (t > 0 || (t == 0 && ED_head_port(*e1).p.x > ED_head_port(*e2).p.x))
+-        cross += ED_xpenalty(*e1) * cnt;
+-    }
++static bool cross_key_less(const cross_key_t *a, const cross_key_t *b) {
++  return a->order < b->order || (a->order == b->order && a->port_x < b->port_x);
++}
++
++static int cross_key_cmp(const void *x, const void *y) {
++  const cross_key_t *a = x;
++  const cross_key_t *b = y;
++  if (cross_key_less(a, b))
++    return -1;
++  if (cross_key_less(b, a))
++    return 1;
++  return 0;
++}
++
++/// sorted keys of the edges in span `es`, for the node at `pos`
++static key_span_t cross_keys(cross_cache_t *c, int side, int pos,
++                             edge_span_t es) {
++  key_span_t *const s = &c->key_spans[side][pos];
++  if (s->stamp == c->stamp)
++    return *s;
++  if (c->keys_size + es.size > c->keys_capacity) {
++    const size_t cap = MAX(c->keys_size + es.size, 2 * c->keys_capacity);
++    c->keys = gv_recalloc(c->keys, c->keys_capacity, cap, sizeof(cross_key_t));
++    c->keys_capacity = cap;
++  }
++  *s = (key_span_t){.start = c->keys_size, .size = es.size, .stamp = c->stamp};
++  for (size_t i = 0; i < es.size; i++) {
++    const cross_edge_t *const e = &c->edges[es.start + i];
++    c->keys[c->keys_size++] =
++        (cross_key_t){.order = *e->order, .port_x = e->port_x, .weight = e->weight};
++  }
++  qsort(c->keys + s->start, s->size, sizeof(cross_key_t), cross_key_cmp);
++  return *s;
++}
++
++/// weight of pairs (a in `as`, b in `bs`) with key(a) > key(b); both sorted
++static int64_t cross_merge(const cross_key_t *as, size_t an,
++                           const cross_key_t *bs, size_t bn) {
++  int64_t cross = 0;
++  int64_t below = 0; // weight of the b keys less than the current a key
++  size_t j = 0;
++  for (size_t i = 0; i < an; i++) {
++    while (j < bn && cross_key_less(&bs[j], &as[i]))
++      below += bs[j++].weight;
++    cross += as[i].weight * below;
+   }
+   return cross;
+ }
+ 
++/// add crossings of the pair at `vpos` as placed (`c_vw`) and swapped (`c_wv`)
++static void cross_count(cross_cache_t *c, int side, int r, int vpos,
++                        int64_t *c_vw, int64_t *c_wv) {
++  const edge_span_t *const spans = c->spans[side][r - c->minrank];
++  const edge_span_t sv = spans[vpos];
++  const edge_span_t sw = spans[vpos + 1];
++  if (sv.size * sw.size <= CROSS_MERGE_MIN_PAIRS) {
++    const cross_edge_t *const ev = c->edges + sv.start;
++    const cross_edge_t *const ew = c->edges + sw.start;
++    for (size_t j = 0; j < sw.size; j++) {
++      const int b_order = *ew[j].order;
++      for (size_t i = 0; i < sv.size; i++) {
++        const int t = *ev[i].order - b_order;
++        const int weight = ev[i].weight * ew[j].weight;
++        if (t > 0 || (t == 0 && ev[i].port_x > ew[j].port_x))
++          *c_vw += weight;
++        else if (t < 0 || (t == 0 && ew[j].port_x > ev[i].port_x))
++          *c_wv += weight;
++      }
++    }
++    return;
++  }
++  const key_span_t kv = cross_keys(c, side, vpos, sv);
++  const key_span_t kw = cross_keys(c, side, vpos + 1, sw);
++  const cross_key_t *const av = c->keys + kv.start;
++  const cross_key_t *const aw = c->keys + kw.start;
++  *c_vw += cross_merge(av, kv.size, aw, kw.size);
++  *c_wv += cross_merge(aw, kw.size, av, kv.size);
++}
++
+ static void exchange(node_t *v, node_t *w) {
+   int vi, wi, r;
+ 
+@@ -632,12 +782,14 @@ static void exchange(node_t *v, node_t *w) {
+   GD_rank(Root)[r].v[vi] = w;
+ }
+ 
+-static int64_t transpose_step(graph_t *g, int r, bool reverse) {
++static int64_t transpose_step(graph_t *g, int r, bool reverse,
++                              cross_cache_t *cache) {
+   int i;
+   node_t *v, *w;
+ 
+   int64_t rv = 0;
+   GD_rank(g)[r].candidate = false;
++  cross_cache_begin(cache);
+   for (i = 0; i < GD_rank(g)[r].n - 1; i++) {
+     v = GD_rank(g)[r].v[i];
+     w = GD_rank(g)[r].v[i + 1];
+@@ -646,16 +798,13 @@ static int64_t transpose_step(graph_t *g, int r, bool reverse) {
+       continue;
+     int64_t c0 = 0;
+     int64_t c1 = 0;
+-    if (r > 0) {
+-      c0 += in_cross(v, w);
+-      c1 += in_cross(w, v);
+-    }
+-    if (GD_rank(g)[r + 1].n > 0) {
+-      c0 += out_cross(v, w);
+-      c1 += out_cross(w, v);
+-    }
++    if (r > 0)
++      cross_count(cache, 0, r, i, &c0, &c1);
++    if (GD_rank(g)[r + 1].n > 0)
++      cross_count(cache, 1, r, i, &c0, &c1);
+     if (c1 < c0 || (c0 > 0 && reverse && c1 == c0)) {
+       exchange(v, w);
++      cross_cache_swap(cache, r, i);
+       rv += c0 - c1;
+       GD_rank(Root)[r].valid = false;
+       GD_rank(g)[r].candidate = true;
+@@ -678,15 +827,18 @@ static void transpose(graph_t *g, bool reverse) {
+ 
+   for (r = GD_minrank(g); r <= GD_maxrank(g); r++)
+     GD_rank(g)[r].candidate = true;
++  cross_cache_t cache;
++  cross_cache_init(&cache, g);
+   int64_t delta;
+   do {
+     delta = 0;
+     for (r = GD_minrank(g); r <= GD_maxrank(g); r++) {
+       if (GD_rank(g)[r].candidate) {
+-        delta += transpose_step(g, r, reverse);
++        delta += transpose_step(g, r, reverse, &cache);
+       }
+     }
+   } while (delta >= 1);
++  cross_cache_free(&cache);
+ }
+ 
+ static int64_t mincross(graph_t *g, int startpass) {
+diff --git a/lib/pathplan/shortest.c b/lib/pathplan/shortest.c
+index 1a35903..583da31 100644
+--- a/lib/pathplan/shortest.c
++++ b/lib/pathplan/shortest.c
+@@ -71,11 +71,6 @@ static int pointintri(const triangles_t tris, size_t, Ppoint_t *);
+ 
+ static int growops(size_t);
+ 
+-static Ppoint_t point_indexer(void *base, size_t index) {
+-  pointnlink_t **b = base;
+-  return *b[index]->pp;
+-}
+-
+ /* Pshortestpath:
+  * Find a shortest path contained in the polygon polyp going between the
+  * points supplied in eps. The resulting polyline is stored in output.
+@@ -319,29 +314,48 @@ int Pshortestpath(Ppoly_t *polyp, Ppoint_t eps[2], Ppolyline_t *output) {
+   return 0;
+ }
+ 
+-/* triangulate polygon */
++/* triangulate polygon, clipping the first ear from the start each time */
+ static int triangulate(triangles_t *tris, pointnlink_t **points,
+                        size_t point_count) {
+-  if (point_count > 3) {
+-    for (size_t pnli = 0; pnli < point_count; pnli++) {
+-      const size_t pnlip1 = (pnli + 1) % point_count;
+-      const size_t pnlip2 = (pnli + 2) % point_count;
+-      if (isdiagonal(pnli, points, point_count, point_indexer)) {
+-        if (loadtriangle(tris, points[pnli], points[pnlip1], points[pnlip2]) !=
+-            0)
+-          return -1;
+-        for (pnli = pnlip1; pnli < point_count - 1; pnli++)
+-          points[pnli] = points[pnli + 1];
+-        return triangulate(tris, points, point_count - 1);
+-      }
++  Ppoint_t *pts = calloc(point_count, sizeof(Ppoint_t));
++  int *side = calloc(point_count, sizeof(int));
++  if (point_count > 0 && (pts == NULL || side == NULL)) {
++    prerror("cannot allocate triangulation scratch space");
++    free(pts);
++    free(side);
++    return -1;
++  }
++  for (size_t k = 0; k < point_count; k++)
++    pts[k] = *points[k]->pp;
++
++  int rc = 0;
++  while (point_count > 3) {
++    size_t pnli = 0;
++    while (pnli < point_count && !isdiagonal_pts(pnli, pts, point_count, side))
++      pnli++;
++    if (pnli == point_count) {
++      prerror("triangulation failed");
++      goto done;
+     }
+-    prerror("triangulation failed");
+-  } else {
+-    if (loadtriangle(tris, points[0], points[1], points[2]) != 0)
+-      return -1;
++    const size_t pnlip1 = (pnli + 1) % point_count;
++    const size_t pnlip2 = (pnli + 2) % point_count;
++    if (loadtriangle(tris, points[pnli], points[pnlip1], points[pnlip2]) != 0) {
++      rc = -1;
++      goto done;
++    }
++    for (size_t k = pnlip1; k < point_count - 1; k++) {
++      points[k] = points[k + 1];
++      pts[k] = pts[k + 1];
++    }
++    point_count--;
+   }
++  if (loadtriangle(tris, points[0], points[1], points[2]) != 0)
++    rc = -1;
+ 
+-  return 0;
++done:
++  free(pts);
++  free(side);
++  return rc;
+ }
+ 
+ static int loadtriangle(triangles_t *tris, pointnlink_t *pnlap,
+diff --git a/lib/pathplan/tri.h b/lib/pathplan/tri.h
+index 0b4163c..bd11031 100644
+--- a/lib/pathplan/tri.h
++++ b/lib/pathplan/tri.h
+@@ -51,6 +51,9 @@ typedef Ppoint_t (*indexer_t)(void *base, size_t index);
+ /// is (i, i + 2) a diagonal?
+ bool isdiagonal(size_t i, void *pointp, size_t pointn, indexer_t indexer);
+ 
++/// `isdiagonal` on contiguous points; `side` is `pointn` ints of scratch
++bool isdiagonal_pts(size_t i, const Ppoint_t *pts, size_t pointn, int *side);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/lib/pathplan/triang.c b/lib/pathplan/triang.c
+index b99014c..07e4220 100644
+--- a/lib/pathplan/triang.c
++++ b/lib/pathplan/triang.c
+@@ -145,3 +145,35 @@ bool isdiagonal(size_t i, void *pointp, size_t pointn, indexer_t indexer) {
+   }
+   return true;
+ }
++
++bool isdiagonal_pts(size_t i, const Ppoint_t *pts, size_t pointn, int *side) {
++  const size_t ip1 = (i + 1) % pointn;
++  const size_t ip2 = (i + 2) % pointn;
++  const size_t im1 = (i + pointn - 1) % pointn;
++  bool res;
++  if (ccw(pts[im1], pts[i], pts[ip1]) == ISCCW)
++    res = ccw(pts[i], pts[ip2], pts[im1]) == ISCCW &&
++          ccw(pts[ip2], pts[i], pts[ip1]) == ISCCW;
++  else
++    res = ccw(pts[i], pts[ip2], pts[ip1]) == ISCW;
++  if (!res)
++    return false;
++
++  const Ppoint_t a = pts[i];
++  const Ppoint_t b = pts[ip2];
++  // each vertex's side of (a, b), shared by the two edges that end there
++  for (size_t k = 0; k < pointn; k++)
++    side[k] = ccw(a, b, pts[k]);
++  for (size_t j = 0; j < pointn; j++) {
++    const size_t jp1 = (j + 1) % pointn;
++    if (j == i || jp1 == i || j == ip2 || jp1 == ip2)
++      continue;
++    // with no collinear triple, `intersects` is false for ends on one side
++    if (side[j] == side[jp1] && side[j] != ISON &&
++        ccw(pts[j], pts[jp1], a) != ISON && ccw(pts[j], pts[jp1], b) != ISON)
++      continue;
++    if (intersects(a, b, pts[j], pts[jp1]))
++      return false;
++  }
++  return true;
++}

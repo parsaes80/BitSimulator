@@ -218,7 +218,7 @@ This project includes binaries from:
   Binaries in third_party/sv2v. License in ./licenses/sv2v-BSD-3.txt
 
 - Graphviz – Licensed under the Eclipse Public License 2.0. Built from source (third_party/graphviz);
-  BitSimulator's change to it is third_party/graphviz-support/ns-compact-arrays.patch.
+  BitSimulator's changes to it are third_party/graphviz-support/ns-compact-arrays.patch and mincross-ns-splines.patch.
   License in ./licenses/Graphviz-EPL-2.0.txt
 
 - GHDL – Licensed under the GNU General Public License 2.0 or later. Turns VHDL into Verilog.
