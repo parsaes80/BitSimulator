@@ -28,9 +28,9 @@ Bit Simulator is a free, open source **digital circuit simulator** and **HDL syn
 # Getting Started
 
 **In the browser:** open [the web version](https://parsaes80.github.io/BitSimulator/). It does everything the desktop app does, except:
-- it compiles Verilog only, not VHDL or SystemVerilog packages, and has no **Compile Dir** tab;
+- it compiles Verilog and SystemVerilog but not VHDL, and has no **Compile Dir** tab;
 - saves are kept in the browser: **Open...** imports a `.bitsim` file, and right-click a save › **Download** to get it back;
-- the first compile downloads the synthesiser (about 50 MB).
+- the first compile downloads the synthesiser (about 85 MB).
 
 **On your computer:** download the zip for your system from the [releases page](https://github.com/parsaes80/BitSimulator/releases), unzip it, and run **BitSimulator**. Everything it needs comes with it.
 
@@ -203,69 +203,68 @@ Pushing a version tag (`git push origin v3.2`) builds the Windows and Linux zips
 This project includes binaries from:
 
 - Yosys – Licensed under the ISC License.
-  Copyright (C) 2012-2025 Claire Xenia Wolf.
-  Linux: yosys and yosys-abc 0.59+134 in third_party/yosys_bundle; Windows: third_party/oss-cad-suite.
-  Both come unmodified from the OSS CAD Suite release 2025-11-29 (https://github.com/YosysHQ/oss-cad-suite-build).
-  License in ./licenses/Yosys-ISC.txt
+  Copyright (C) 2012-2026 Claire Xenia Wolf.
+  Linux: yosys and yosys-abc 0.71+211 (commit bc7e35f27) in third_party/yosys_linux; Windows: third_party/yosys_windows.
+  Both come unmodified from the OSS CAD Suite release 2026-12-07 (https://github.com/YosysHQ/oss-cad-suite-build).
+  License in ./licenses/Yosys-ISC.txt. Yosys has libraries built into it, among them slang and sv-elab, which read
+  SystemVerilog; their licenses (MIT, ISC, Boost and others) are in ./licenses/Yosys-libraries.txt
 
 - Noto Sans (browser version only) – the interface font, licensed under the SIL Open Font License 1.1.
   BitSimulator/fonts/NotoSans-Regular.ttf and NotoSans-Bold.ttf. License in ./licenses/NotoSans-OFL-1.1.txt
 
-- YoWASP Yosys (browser version only) – Yosys compiled to WebAssembly by the YoWASP project, licensed under the ISC License.
-  Fetched from npm (@yowasp/yosys) when the browser version is built. License in ./licenses/Yosys-ISC.txt
-
-- sv2v – Licensed under the BSD 3-Clause License. Converts SystemVerilog (packages, imports, enums, ...) to the Verilog yosys reads.
-  Binaries in third_party/sv2v. License in ./licenses/sv2v-BSD-3.txt
+- YoWASP Yosys (browser version only) – Yosys 0.71 compiled to WebAssembly by the YoWASP project, licensed under the ISC License.
+  Fetched from npm (@yowasp/yosys 0.71.1284) when the browser version is built. License in ./licenses/Yosys-ISC.txt,
+  and the licenses of the libraries built into it in ./licenses/Yosys-libraries.txt
 
 - Graphviz – Licensed under the Eclipse Public License 2.0. Built from source (third_party/graphviz);
   BitSimulator's changes to it are third_party/graphviz-support/ns-compact-arrays.patch and mincross-ns-splines.patch.
   License in ./licenses/Graphviz-EPL-2.0.txt
 
 - GHDL – Licensed under the GNU General Public License 2.0 or later. Turns VHDL into Verilog.
-  Linux: the unmodified ghdl binary and its VHDL libraries are in third_party/yosys_bundle (libexec/ghdl, lib/ghdl),
-  from the OSS CAD Suite release 2025-11-29 (https://github.com/YosysHQ/oss-cad-suite-build), which builds it.
-  Its source: https://github.com/ghdl/ghdl, version 6.0.0-dev, commit 043bb870e.
+  Linux: the unmodified ghdl binary and its VHDL libraries are in third_party/yosys_linux (libexec/ghdl, lib/ghdl),
+  from the OSS CAD Suite release 2026-12-07 (https://github.com/YosysHQ/oss-cad-suite-build), which builds it.
+  Its source: https://github.com/ghdl/ghdl, version 7.0.0-dev, commit 4cbc8e473.
   Windows: the unmodified ghdl.exe and its VHDL libraries are in third_party/ghdl (bin/ghdl.exe, lib/ghdl),
   taken from GHDL's own Windows build ghdl-mcode-6.0.0-ucrt64.zip, because the OSS CAD Suite for Windows
   does not include ghdl. Its source: https://github.com/ghdl/ghdl/releases/tag/v6.0.0, version 6.0.0, commit e589c698c.
   License in ./licenses/GHDL-GPL-2.0-or-later.txt. The IEEE VHDL-2008 library sources in
   lib/ghdl/src/ieee2008 are under the Apache License 2.0 (the LICENSE file next to them).
 
-- Windows runtime libraries – the DLLs next to yosys.exe and yosys-abc.exe (third_party/oss-cad-suite/bin)
-  come unmodified from the OSS CAD Suite release 2025-11-29 (https://github.com/YosysHQ/oss-cad-suite-build),
-  which builds them with Fedora's MinGW packages. The DLLs next to ghdl.exe (third_party/ghdl/bin) come
+- Windows runtime libraries – the DLLs next to yosys.exe and yosys-abc.exe (third_party/yosys_windows/bin)
+  come unmodified from the OSS CAD Suite release 2026-12-07 (https://github.com/YosysHQ/oss-cad-suite-build),
+  which builds them with Fedora 43's MinGW packages. The DLLs next to ghdl.exe (third_party/ghdl/bin) come
   unmodified from GHDL's v6.0.0 Windows build, which uses MSYS2's UCRT64 packages.
-  - GNU Readline 8.2 (libreadline8.dll, needed by yosys.exe) – GNU General Public License 3.0 or later.
+  - GNU Readline 8 (libreadline8.dll, needed by yosys.exe) – GNU General Public License 3.0 or later.
     License in ./licenses/GPL-3.0.txt. Source: https://ftp.gnu.org/gnu/readline/ and
     https://src.fedoraproject.org/rpms/mingw-readline
   - GNU termcap 1.3.1 (libtermcap-0.dll, needed by libreadline8.dll) – GNU General Public License 2.0 or later.
     License in ./licenses/GPL-2.0.txt. Source: https://ftp.gnu.org/gnu/termcap/ and
     https://src.fedoraproject.org/rpms/mingw-termcap
-  - GCC runtime: libgcc_s_seh-1.dll and libstdc++-6.dll in oss-cad-suite/bin (GCC 13, Fedora MinGW), and
+  - GCC runtime: libgcc_s_seh-1.dll and libstdc++-6.dll in yosys_windows/bin (GCC 15, Fedora MinGW), and
     libgcc_s_seh-1.dll in ghdl/bin (GCC 15.2.0, MSYS2) – GNU General Public License 3.0 or later with the
     GCC Runtime Library Exception 3.1. Licenses in ./licenses/GPL-3.0.txt and
     ./licenses/GCC-Runtime-Library-Exception-3.1.txt. Source: https://gcc.gnu.org/,
     https://src.fedoraproject.org/rpms/mingw-gcc and https://github.com/msys2/MINGW-packages
   - Under permissive licenses, with their notices in their sources: MinGW-w64 winpthreads
-    (libwinpthread-1.dll, MIT and BSD style), libffi 3.4 (libffi-8.dll, MIT), Tcl 8.6.12 (tcl86.dll,
-    Tcl/BSD style) and zlib 1.2.13 and 1.3.2 (zlib1.dll, zlib License).
+    (libwinpthread-1.dll, MIT and BSD style), libffi 3.5.1 (libffi-8.dll, MIT), Tcl 8.6.15 (tcl86.dll,
+    Tcl/BSD style) and zlib 1.3.2 (zlib1.dll, zlib License).
 
 - Linux runtime libraries – yosys, yosys-abc and ghdl run with their own copies of these libraries
-  (third_party/yosys_bundle/lib), so they work whatever the system has. They come unmodified from the
-  OSS CAD Suite release 2025-11-29, which takes them from Ubuntu 22.04's packages.
-  - GNU C Library 2.35 (libc.so.6, libm.so.6, ld-linux-x86-64.so.2) – GNU Lesser General Public License 2.1
+  (third_party/yosys_linux/lib), so they work whatever the system has. They come unmodified from the
+  OSS CAD Suite release 2026-12-07, which takes them from Ubuntu 26.04's packages.
+  - GNU C Library 2.43 (libc.so.6, libm.so.6, ld-linux-x86-64.so.2) – GNU Lesser General Public License 2.1
     or later. License in ./licenses/LGPL-2.1.txt. Source: https://ftp.gnu.org/gnu/glibc/ and
     https://launchpad.net/ubuntu/+source/glibc
-  - GNU Readline 8.1 (libreadline.so.8, needed by yosys and yosys-abc) – GNU General Public License 3.0 or later.
+  - GNU Readline 8.3 (libreadline.so.8, needed by yosys and yosys-abc) – GNU General Public License 3.0 or later.
     License in ./licenses/GPL-3.0.txt. Source: https://ftp.gnu.org/gnu/readline/ and
     https://launchpad.net/ubuntu/+source/readline
-  - GCC runtime: libgcc_s.so.1 and libstdc++.so.6 (GCC 12) – GNU General Public License 3.0 or later with the
+  - GCC runtime: libgcc_s.so.1 and libstdc++.so.6 (GCC 16) – GNU General Public License 3.0 or later with the
     GCC Runtime Library Exception 3.1. Licenses in ./licenses/GPL-3.0.txt and
     ./licenses/GCC-Runtime-Library-Exception-3.1.txt. Source: https://gcc.gnu.org/ and
-    https://launchpad.net/ubuntu/+source/gcc-12
-  - Under permissive licenses, with their notices in their sources: ncurses 6.3 (libtinfo.so.6, MIT style),
-    libffi 3.4.2 (libffi.so.8, MIT), Tcl 8.6.12 (libtcl8.6.so and lib/tcl8.6, Tcl/BSD style) and
-    zlib 1.2.11 (libz.so.1, zlib License).
+    https://launchpad.net/ubuntu/+source/gcc-16
+  - Under permissive licenses, with their notices in their sources: ncurses 6.6 (libtinfo.so.6, MIT style),
+    libffi 3.5.2 (libffi.so.8, MIT), Tcl 8.6.17 (libtcl8.6.so and lib/tcl8.6, Tcl/BSD style) and
+    zlib 1.3.1 (libz.so.1, zlib License).
 
 This project uses Qt under the terms of the LGPLv3, unmodified. The source contains no Qt code. The
 desktop app links Qt dynamically, and a binary release that includes the Qt libraries ships them

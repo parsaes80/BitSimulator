@@ -61,7 +61,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    # The bundled yosys needs glibc 2.38, so the zip runs on Ubuntu 24.04 and newer either way
+    # The app and its Qt libraries need glibc 2.38 (Ubuntu 24.04 and newer); yosys and ghdl bring their own
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5

@@ -64,12 +64,12 @@ for plugin in platforms/libqxcb.so platforms/libqwayland.so "${wayland_plugins[@
 done
 printf '[Paths]\nPrefix = .\nLibraries = lib\nPlugins = plugins\n' > "$stage/qt.conf"
 
-cp -r "$app/yosys_bundle" "$app/licenses" "$stage/"
-cp "$app/sv2v" "$app/dot" "$stage/"
+cp -r "$app/yosys_linux" "$app/licenses" "$stage/"
+cp "$app/dot" "$stage/"
 # The bundles' git files are not part of the app
 find "$stage" \( -name .gitignore -o -name .gitattributes \) -delete
-chmod a+x "$stage/BitSimulator" "$stage/sv2v" "$stage/dot" "$stage"/yosys_bundle/{bin,libexec}/* \
-    "$stage"/yosys_bundle/lib/{ld-linux-x86-64.so.2,yosys-abc}
+chmod a+x "$stage/BitSimulator" "$stage/dot" "$stage"/yosys_linux/{bin,libexec}/* \
+    "$stage"/yosys_linux/lib/{ld-linux-x86-64.so.2,yosys-abc}
 
 # Nothing may still come from the Qt install
 if ldd "$stage/BitSimulator" "$stage"/plugins/*/*.so | grep -E "not found|$qt"; then

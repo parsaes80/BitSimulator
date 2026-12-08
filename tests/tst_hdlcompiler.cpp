@@ -1,4 +1,4 @@
-// Compiling HDL and showing it on the canvas; skipped without sv2v, yosys and dot
+// Compiling HDL and showing it on the canvas; skipped without yosys and dot
 
 #include "tst_hdlcompiler.h"
 #include "TestSupport.h"
@@ -299,7 +299,7 @@ void TestHdlCompiler::aFolderOfFilesWithSubmodulesAndIncludes()
 
 void TestHdlCompiler::packagesAndImportsInAnyFileOrder()
 {
-    // A package enum imported with "import pkg::*" as a port type: needs sv2v
+    // A package enum imported with "import pkg::*" as a port type; yosys's old read_verilog could not
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString root = dir.path();
@@ -327,7 +327,8 @@ void TestHdlCompiler::aFolderCompileReportsErrors()
     const CompileRun broken = compileFiles({dir.path() + "/broken.v"});
     QVERIFY(broken.finished && !broken.ok);
     const QString message = broken.errors.join(u' ');
-    QVERIFY2(message.contains(u"broken.v:2"_s) && message.contains(u"Parse error"_s), qPrintable(message));   // file and line
+    QVERIFY2(message.contains(dir.path() + u"/broken.v:2"_s), qPrintable(message));   // the path as chosen, and the line
+    QVERIFY2(message.contains(u"ERROR: expected"_s) && !message.contains(u"full log"_s), qPrintable(message));
 
     const CompileRun nothing = compileFiles({});
     QVERIFY(nothing.finished && !nothing.ok);
@@ -341,8 +342,8 @@ void TestHdlCompiler::aSyntaxErrorIsReported()
     QVERIFY(!run.ok);
     QCOMPARE(run.graphs, 0);                                         // no half-built circuit is sent
     QCOMPARE(run.errors.size(), 1);
-    QVERIFY2(run.errors.first().contains(u"code.v:2"_s) && run.errors.first().contains(u"Parse error"_s),
-             qPrintable(run.errors.first()));                        // sv2v names the line
+    QVERIFY2(run.errors.first().contains(u"code.v:2"_s) && run.errors.first().contains(u"ERROR: expected"_s),
+             qPrintable(run.errors.first()));                        // slang names the line
     QVERIFY2(run.errors.first().contains(u"code.v:2"_s), qPrintable(run.errors.first()));     // with the line number
 }
 
@@ -851,12 +852,79 @@ void TestHdlCompiler::everyKindOfFlipFlop()
 
 void TestHdlCompiler::aFlipFlopWithAsyncSetAndResetIsReported()
 {
-    // The simulator's flip-flops have one reset; yosys cannot turn this one into them, and says so
+    // The simulator's flip-flops have one reset; yosys cannot make this one from them, and says so
     const CompileRun run = compile(u"module sr(input clk, input rst_n, input set_n, input d, output reg q);\n"
         "  always @(posedge clk or negedge rst_n or negedge set_n) if (!rst_n) q <= 0; else if (!set_n) q <= 1; else q <= d;\n"
         "endmodule\n"_s);
     QVERIFY(run.finished && !run.ok);
-    QVERIFY2(run.errors.join(u' ').contains(u"async set and reset"_s), qPrintable(run.errors.join(u'\n')));
+    QVERIFY2(run.errors.join(u' ').contains(u"multiple asynchronous loads"_s), qPrintable(run.errors.join(u'\n')));
+}
+
+void TestHdlCompiler::twoParameterSetsBecomeTwoModules()
+{
+    // One module per version, named after the instance that uses it; a module with one version keeps its name
+    const CompileRun run = compile(u"module adder #(parameter W = 4) (input [W-1:0] a, b, output [W-1:0] s);\n"
+        "  assign s = a + b;\nendmodule\n"
+        "module inv(input a, output y);\n  assign y = ~a;\nendmodule\n"
+        "module top(input [3:0] a, b, input [7:0] c, d, output [3:0] s, output [7:0] t, output n0, n1);\n"
+        "  adder u0(.a(a), .b(b), .s(s));\n  adder #(.W(8)) u1(.a(c), .b(d), .s(t));\n"
+        "  inv i0(.a(a[0]), .y(n0));\n  inv i1(.a(a[1]), .y(n1));\nendmodule\n"_s);
+    QVERIFY2(run.ok, qPrintable(run.errors.join(u'\n')));
+    QCOMPARE(run.design.modules.size(), 4);
+    QCOMPARE(run.count(ModuleRef{u"adder [u0]"_s}), 1);
+    QCOMPARE(run.count(ModuleRef{u"adder [u1]"_s}), 1);
+    QCOMPARE(run.count(ModuleRef{u"inv"_s}), 2);
+    const auto widthOf = [&run](const QString& module, const QString& port) {
+        for (const NetNode& node : run.nodes(module)) {
+            if (node.id == port && std::holds_alternative<IOType>(node.type)) return static_cast<int>(node.ports.first().bits.size());
+        }
+        return -1;
+    };
+    QCOMPARE(widthOf(u"adder [u0]"_s, u"s"_s), 4);
+    QCOMPARE(widthOf(u"adder [u1]"_s, u"s"_s), 8);
+}
+
+void TestHdlCompiler::interfacesStructsAndPackageFunctions()
+{
+    // Two instances of one interface, connected to the same modules: sv-elab's sharing once crashed on this
+    const CompileRun run = compile(u"package p;\n"
+        "  typedef struct packed { logic [3:0] hi; logic [3:0] lo; } pair_t;\n"
+        "  function automatic logic [3:0] swap(input logic [3:0] x);\n    return {x[1:0], x[3:2]};\n  endfunction\n"
+        "endpackage\n"
+        "interface bus_if;\n  logic [3:0] data;\n  logic valid;\n  modport src(output data, valid);\n  modport dst(input data, valid);\n"
+        "endinterface\n"
+        "module producer(bus_if.src b, input logic [3:0] x);\n  assign b.data = p::swap(x);\n  assign b.valid = 1'b1;\nendmodule\n"
+        "module consumer(bus_if.dst b, output p::pair_t y);\n  assign y = '{hi: {4{b.valid}}, lo: b.data};\nendmodule\n"
+        "module top(input logic [3:0] x, output p::pair_t y, z);\n  bus_if b0();\n  bus_if b1();\n"
+        "  producer pr0(.b(b0), .x(x));\n  consumer co0(.b(b0), .y(y));\n"
+        "  producer pr1(.b(b1), .x(~x));\n  consumer co1(.b(b1), .y(z));\nendmodule\n"_s);
+    QVERIFY2(run.ok, qPrintable(run.errors.join(u'\n')));
+    QCOMPARE(run.count(ModuleRef{u"producer"_s}), 2);
+    QCOMPARE(run.count(ModuleRef{u"consumer"_s}), 2);
+    QCOMPARE(run.count(IOType::OUT), 2);                             // y and z, each one 8-bit struct
+}
+
+void TestHdlCompiler::delaysAndDisplaysAreIgnored()
+{
+    // Simulation-only code in a design compiles, as it did with yosys's old read_verilog
+    const CompileRun run = compile(u"module top(input clk, input d, output reg q, output y);\n"
+        "  assign #2 y = ~d;\n"
+        "  always @(posedge clk) begin\n    q <= #1 d;\n    $display(\"q=%b\", q);\n  end\nendmodule\n"_s);
+    QVERIFY2(run.ok, qPrintable(run.errors.join(u'\n')));
+    QCOMPARE(run.countKind<FlipFlop>(), 1);
+    QCOMPARE(run.count(GateType::NOT), 1);
+}
+
+void TestHdlCompiler::pathsKeepQuotesAndDollarSigns()
+{
+    // yosys gets the paths through a slang command file, where quotes and $NAME mean something
+    QTemporaryDir dir;
+    const QString folder = dir.path() + u"/it's $HOME"_s;
+    writeFile(folder + u"/inc/w.vh"_s, u"`define W 3\n"_s);
+    writeFile(folder + u"/top.v"_s, u"`include \"w.vh\"\nmodule top(input [`W-1:0] a, output [`W-1:0] y);\n  assign y = ~a;\nendmodule\n"_s);
+    const CompileRun run = compileFiles({folder + u"/top.v"_s}, {folder + u"/inc"_s});
+    QVERIFY2(run.ok, qPrintable(run.errors.join(u'\n')));
+    QCOMPARE(run.count(GateType::NOT), 3);
 }
 
 //===================== VHDL ========================

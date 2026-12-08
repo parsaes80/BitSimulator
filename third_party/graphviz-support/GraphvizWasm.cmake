@@ -61,10 +61,17 @@ ExternalProject_Add(graphviz_wasm
     USES_TERMINAL_BUILD ON
 )
 
-# YoWASP's yosys (ISC), fetched once with npm
-set(YOWASP_VERSION 0.59.1038)   # the yosys version of the desktop bundles
+# YoWASP's yosys (ISC), fetched with npm when the build has none or another version
+set(YOWASP_VERSION 0.71.1284)   # Yosys 0.71, as in the desktop bundles
 set(YOWASP_DIR ${CMAKE_BINARY_DIR}/yowasp)
-if(NOT EXISTS ${YOWASP_DIR}/node_modules/@yowasp/yosys/gen/bundle.js)
+set(yowasp_installed "")
+if(EXISTS ${YOWASP_DIR}/node_modules/@yowasp/yosys/package.json)
+    file(READ ${YOWASP_DIR}/node_modules/@yowasp/yosys/package.json yowasp_package)
+    if(yowasp_package MATCHES "\"version\": *\"([^\"]+)\"")
+        set(yowasp_installed ${CMAKE_MATCH_1})
+    endif()
+endif()
+if(NOT yowasp_installed STREQUAL YOWASP_VERSION)
     find_program(NPM_EXECUTABLE npm REQUIRED)
     message(STATUS "YoWASP: fetching @yowasp/yosys@${YOWASP_VERSION}")
     file(MAKE_DIRECTORY ${YOWASP_DIR})
@@ -81,6 +88,7 @@ endif()
 add_custom_target(copy_browser_tools ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${APP_DIR}/graphviz
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GRAPHVIZ_WASM_DOT} ${GRAPHVIZ_WASM_DIR}/cmd/dot/dot.wasm ${APP_DIR}/graphviz/
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${APP_DIR}/yowasp
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${YOWASP_DIR}/node_modules/@yowasp/yosys/gen ${APP_DIR}/yowasp/yosys/gen
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/BitSimulator/web/yosys-worker.js
             ${CMAKE_SOURCE_DIR}/BitSimulator/web/dot-worker.js ${APP_DIR}/

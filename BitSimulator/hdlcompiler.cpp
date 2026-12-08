@@ -2,6 +2,7 @@
 #include "CircuitCanvas.h"
 #include <QRegularExpression>
 #include <QDebug>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
@@ -48,11 +49,11 @@ EM_JS(void, ensureYosysWorker, (), {
 EM_JS(void, warmUpYosys, (), {
     Module.bitsimYosys.worker.postMessage({ id: -1, args: ["-V"], files: {} });
 });
-EM_JS(void, startYosysJob, (const char* script, const char* inputNames), {
+EM_JS(void, startYosysJob, (const char* inputNames), {
     const yosys = Module.bitsimYosys;
     yosys.current = yosys.nextId++;
     yosys.state = 0;
-    const files = { "compile.ys": UTF8ToString(script) };
+    const files = {};
     for (const name of JSON.parse(UTF8ToString(inputNames))) files[name] = FS.readFile(name, { encoding: "utf8" });
     yosys.worker.postMessage({ id: yosys.current, args: ["-q", "-s", "compile.ys"], files: files });
 });
@@ -92,12 +93,12 @@ EM_JS(void, killDotJob, (int id), {
 });
 #endif
 
-// receiveCode / receiveFiles -> compile (sv2v, yosys, netlist) -> layoutDesign (dot) -> sendDesign
+// receiveCode / receiveFiles -> compile (ghdl, yosys, netlist) -> layoutDesign (dot) -> sendDesign
 
 namespace {
 
-// Ports, cells and instances of one module; cell types with no component go to `skipped`
-NetModule readModule(const QString& name, const QJsonObject& module, const QSet<QString>& moduleNames, QStringList& skipped)
+// Ports, cells and instances of one module (moduleNames: yosys's name -> the shown one); cell types with no component go to `skipped`
+NetModule readModule(const QString& name, const QJsonObject& module, const QHash<QString, QString>& moduleNames, QStringList& skipped)
 {
     // A net number from 2 up, or "1" (1); "0", "x" and "z" are 0
     const auto bitsOf = [](const QJsonValue& value) {
@@ -148,7 +149,7 @@ NetModule readModule(const QString& name, const QJsonObject& module, const QSet<
         const QString cellType = cell["type"_L1].toString();
         NetNode node;
         node.id = it.key();
-        if (moduleNames.contains(cellType)) node.type = ModuleRef{cellType};
+        if (const auto shown = moduleNames.constFind(cellType); shown != moduleNames.constEnd()) node.type = ModuleRef{*shown};
         else if (const auto gate = gates.constFind(cellType); gate != gates.constEnd()) node.type = *gate;
         else if (cellType == "$_MUX_"_L1) node.type = MuxType::MUX;
         else if (const auto flipFlop = flipFlopOf(cellType)) node.type = *flipFlop;
@@ -348,15 +349,58 @@ void letThePageRun()
 }
 #endif
 
-// Keeps the hierarchy; dfflegalize leaves only the flip-flop kinds in FlipFlop
-QString yosysScript(const QString& readVerilog)
+// Sharing makes identical instances one module (sv-elab calls it experimental); dfflegalize leaves only the FlipFlop kinds
+QString yosysScript(bool shareInstances)
 {
-    return readVerilog + u"\n"
+    QString read = u"read_slang --best-effort-hierarchy --ignore-timing --ignore-assertions"_s;
+#ifdef Q_OS_WASM
+    read += u" -j 1"_s;   // a page can't start the threads slang parses with
+#endif
+    if (shareInstances) read += u" --disable-instance-caching=false"_s;
+    return read + u" -f sources.f\n"
         "synth -auto-top -noalumacc\n"
         "dfflegalize -cell $_DFF_P_ 0 -cell $_DFFE_PP_ 0 -cell $_DFF_PP?_ 0 -cell $_DFFE_PP?P_ 0 -cell $_SDFFCE_PP?P_ 0 -cell $_DLATCH_P_ 0\n"
         "abc -g AND,OR,XOR,NAND,NOR,XNOR,MUX\n"
         "opt_clean\n"
         "write_json code_netlist.json\n"_s;
+}
+
+// A slang command file, as a yosys script splits paths at spaces; single quotes keep $ literal, and a ' becomes '"'"' as in a shell
+QString slangSources(const QStringList& files, const QStringList& includeDirs)
+{
+    const auto quoted = [](const QString& path) {
+        return u'\'' + QDir::fromNativeSeparators(path).replace(u"'"_s, u"'\"'\"'"_s) + u"'\n"_s;
+    };
+    QString text;
+    for (const QString& dir : includeDirs) text += u"-I "_s + quoted(dir);
+    for (const QString& file : files) text += quoted(file);
+    return text;
+}
+
+// read_slang names a module after the first instance using it ("adder$top.u1"); shown as "adder", or "adder [u1]" when it has several versions
+QHash<QString, QString> moduleDisplayNames(const QStringList& modules)
+{
+    const auto split = [](const QString& module) {
+        const qsizetype dollar = module.indexOf(u'$');
+        return dollar > 0 ? std::pair{module.left(dollar), module.mid(dollar + 1)} : std::pair{module, QString()};
+    };
+    QHash<QString, int> versions;
+    for (const QString& module : modules) versions[split(module).first]++;
+
+    QHash<QString, QString> names;
+    QSet<QString> taken;
+    for (const QString& module : modules) {
+        const auto [base, path] = split(module);
+        QString name = base;
+        if (!path.isEmpty() && versions[base] > 1) {
+            const qsizetype dot = path.indexOf(u'.');   // the path starts with the top module
+            name = base + u" ["_s + (dot >= 0 ? path.mid(dot + 1) : path) + u']';
+        }
+        if (taken.contains(name)) name = module;
+        taken.insert(name);
+        names.insert(module, name);
+    }
+    return names;
 }
 
 }
@@ -366,9 +410,9 @@ QString yosysScript(const QString& readVerilog)
 ToolPaths ToolPaths::bundled()
 {
 #ifdef Q_OS_WIN
-    return {".\\oss-cad-suite\\bin\\yosys.exe", ".\\sv2v.exe", ".\\dot.exe", ".\\ghdl\\bin\\ghdl.exe"};
+    return {".\\yosys_windows\\bin\\yosys.exe", ".\\dot.exe", ".\\ghdl\\bin\\ghdl.exe"};
 #else
-    return {"./yosys_bundle/bin/yosys", "./sv2v", "./dot", "./yosys_bundle/bin/ghdl"};
+    return {"./yosys_linux/bin/yosys", "./dot", "./yosys_linux/bin/ghdl"};
 #endif
 }
 
@@ -418,60 +462,45 @@ void HDLCompiler::preloadTools()
 
 bool HDLCompiler::compile(const QStringList& files, const QStringList& includeDirs)
 {
-#if QT_CONFIG(process)
-    // 0. ghdl: any VHDL to Verilog (vhdl.v)
     QStringList verilogFiles, vhdlFiles;
     for (const QString& file : files) (isVhdlFile(file) ? vhdlFiles : verilogFiles).append(file);
+
+    // 1. ghdl: any VHDL to Verilog (vhdl.v)
     if (!vhdlFiles.isEmpty()) {
+#if QT_CONFIG(process)
         if (!convertVhdl(vhdlFiles, verilogFiles, u"vhdl.v"_s)) return false;
         verilogFiles.append(u"vhdl.v"_s);
-    }
-
-    // 1. sv2v: everything to plain Verilog; yosys's own reader misses packages, imports and more
-    QStringList sv2vArguments;
-    for (const QString& dir : includeDirs) sv2vArguments << u"--incdir="_s + dir;
-    sv2vArguments << u"--write=converted.v"_s << verilogFiles;
-    if (!runTool(u"sv2v"_s, tools.sv2v, sv2vArguments, 60000)) return false;
-
-    // 2. yosys
-    if (!writeTextFile(u"compile.ys"_s, yosysScript(u"read_verilog converted.v"_s))) return false;
-    if (!runTool(u"Yosys"_s, tools.yosys, {u"-s"_s, u"compile.ys"_s}, YosysTimeoutMs)) return false;
 #else
-    // In the page: yosys in a Web Worker, and no ghdl or sv2v, so plain Verilog and what yosys's own reader takes
-    Q_UNUSED(includeDirs);
-    if (std::ranges::any_of(files, isVhdlFile)) {
         error(u"VHDL needs the desktop app: GHDL, which turns VHDL into Verilog, does not run in a web page. "
               "Download it from https://github.com/parsaes80/BitSimulator/releases"_s);
         return false;
+#endif
     }
-    QFile::remove(u"code_netlist.json"_s);   // never read one left by an earlier compile
-    ensureYosysWorker();
-    const QByteArray inputs = QJsonDocument(QJsonArray::fromStringList(files)).toJson(QJsonDocument::Compact);
-    startYosysJob(yosysScript(u"read_verilog -sv "_s + files.join(u' ')).toUtf8().constData(), inputs.constData());
-    QElapsedTimer timer;
-    timer.start();
-    while (yosysJobState() == 0) {
-        // The first compile downloads yosys; that time doesn't count against the deadline
-        if (yosysDownloaded() < yosysDownloadSize()) {
-            progress(tr("Downloading Yosys: %1 of %2 MB").arg(int(yosysDownloaded() / 1e6)).arg(int(yosysDownloadSize() / 1e6)));
-            timer.restart();
-        } else {
-            progress(tr("Running Yosys..."));
-        }
-        if (timer.elapsed() > YosysTimeoutMs) {
-            stopYosysJob();
-            error(u"Yosys took longer than %1 seconds and was stopped."_s.arg(YosysTimeoutMs / 1000));
-            return false;
-        }
-        letThePageRun();
+
+    // 2. yosys, sharing identical instances; should that fail, again with a module per instance
+    if (!writeTextFile(u"sources.f"_s, slangSources(verilogFiles, includeDirs))) return false;
+    QString failure;
+    YosysResult result = YosysResult::Failed;
+    for (const bool share : {true, false}) {
+        if (!writeTextFile(u"compile.ys"_s, yosysScript(share))) return false;
+        result = runYosys(verilogFiles, failure);
+        if (result != YosysResult::Failed) break;
     }
-    if (yosysJobState() != 1) {
-        QFile log(u"yosys_log.txt"_s);
-        error(log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll()) : u"Yosys failed."_s);
+    if (result != YosysResult::Ok) {
+        // slang's last line points to a log the user never sees
+        static const QRegularExpression seeLog(u"\\n?ERROR: [^\\n]*see full log for details\\.?"_s);
+        QString message = QString(failure).remove(seeLog).trimmed();
+        // It names files from the working folder ("../../home/me/cpu.v:2:"); back to the paths the user chose
+        for (const QString& file : verilogFiles) {
+            const QString relative = QDir::current().relativeFilePath(file);
+            for (const QString& form : {relative, QDir::toNativeSeparators(relative)}) {
+                message.replace(QRegularExpression(u"(?m)^"_s + QRegularExpression::escape(form) + u':'),
+                                QDir::toNativeSeparators(file) + u':');
+            }
+        }
+        error(message.isEmpty() ? failure : message);
         return false;
     }
-    qDebug() << "Yosys took" << timer.elapsed() << "ms";
-#endif
 
     // 3. The netlist, every module
     QFile netlist(u"code_netlist.json"_s);
@@ -492,15 +521,15 @@ bool HDLCompiler::compile(const QStringList& files, const QStringList& includeDi
     }
 
     NetDesign design;
-    const QStringList names = modules.keys();
-    const QSet<QString> moduleNames(names.begin(), names.end());
+    const QHash<QString, QString> names = moduleDisplayNames(modules.keys());
     QStringList skipped;
     for (auto it = modules.begin(); it != modules.end(); ++it) {
         const QJsonObject module = it.value().toObject();
-        design.modules.insert(it.key(), readModule(it.key(), module, moduleNames, skipped));
-        if (module["attributes"_L1].toObject().contains("top"_L1)) design.top = it.key();
+        const QString name = names.value(it.key());
+        design.modules.insert(name, readModule(name, module, names, skipped));
+        if (module["attributes"_L1].toObject().contains("top"_L1)) design.top = name;
     }
-    if (design.top.isEmpty()) design.top = names.first();
+    if (design.top.isEmpty()) design.top = names.value(modules.keys().first());
     if (!skipped.isEmpty()) {
         skipped.removeDuplicates();
         qDebug() << "Cell types the canvas has no component for, left out:" << skipped;
@@ -510,6 +539,46 @@ bool HDLCompiler::compile(const QStringList& files, const QStringList& includeDi
     if (!layoutDesign(design)) return false;
     sendDesign(design);
     return true;
+}
+
+HDLCompiler::YosysResult HDLCompiler::runYosys(const QStringList& inputs, QString& failure)
+{
+#if QT_CONFIG(process)
+    Q_UNUSED(inputs);   // yosys finds them through sources.f
+    QElapsedTimer timer;
+    timer.start();
+    if (runTool(u"Yosys"_s, tools.yosys, {u"-s"_s, u"compile.ys"_s}, YosysTimeoutMs, {}, &failure)) return YosysResult::Ok;
+    return timer.elapsed() >= YosysTimeoutMs ? YosysResult::TimedOut : YosysResult::Failed;
+#else
+    QFile::remove(u"code_netlist.json"_s);   // never read one left by an earlier compile
+    ensureYosysWorker();
+    const QStringList files = inputs + QStringList{u"compile.ys"_s, u"sources.f"_s};
+    startYosysJob(QJsonDocument(QJsonArray::fromStringList(files)).toJson(QJsonDocument::Compact).constData());
+    QElapsedTimer timer;
+    timer.start();
+    while (yosysJobState() == 0) {
+        // The first compile downloads yosys; that time doesn't count against the deadline
+        if (yosysDownloaded() < yosysDownloadSize()) {
+            progress(tr("Downloading Yosys: %1 of %2 MB").arg(int(yosysDownloaded() / 1e6)).arg(int(yosysDownloadSize() / 1e6)));
+            timer.restart();
+        } else {
+            progress(tr("Running Yosys..."));
+        }
+        if (timer.elapsed() > YosysTimeoutMs) {
+            stopYosysJob();
+            failure = u"Yosys took longer than %1 seconds and was stopped."_s.arg(YosysTimeoutMs / 1000);
+            return YosysResult::TimedOut;
+        }
+        letThePageRun();
+    }
+    if (yosysJobState() != 1) {
+        QFile log(u"yosys_log.txt"_s);
+        failure = log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll()) : u"Yosys failed."_s;
+        return YosysResult::Failed;
+    }
+    qDebug() << "Yosys took" << timer.elapsed() << "ms";
+    return YosysResult::Ok;
+#endif
 }
 
 #if QT_CONFIG(process)

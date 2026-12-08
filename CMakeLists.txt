@@ -20,21 +20,19 @@ set(THIRD_PARTY_DIR ${CMAKE_SOURCE_DIR}/third_party)
 if(EMSCRIPTEN)
     # The browser build runs yosys and dot in Web Workers (GraphvizWasm.cmake), not as programs
 elseif(WIN32)
-    # Windows: OSS CAD Suite yosys, sv2v, and GHDL's own build (ghdl/bin and ghdl/lib keep their layout)
-    add_custom_target(copy_yosys_bundle ALL
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${APP_DIR}/oss-cad-suite ${APP_DIR}/ghdl ${APP_DIR}/dot
-        COMMAND ${CMAKE_COMMAND} -E copy_directory ${THIRD_PARTY_DIR}/oss-cad-suite ${APP_DIR}/oss-cad-suite
+    # Windows: OSS CAD Suite yosys and GHDL's own build (ghdl/bin and ghdl/lib keep their layout)
+    add_custom_target(copy_yosys ALL
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${APP_DIR}/yosys_windows ${APP_DIR}/oss-cad-suite ${APP_DIR}/ghdl ${APP_DIR}/dot ${APP_DIR}/sv2v.exe
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${THIRD_PARTY_DIR}/yosys_windows ${APP_DIR}/yosys_windows
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${THIRD_PARTY_DIR}/ghdl ${APP_DIR}/ghdl
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${THIRD_PARTY_DIR}/sv2v/windows/sv2v.exe ${APP_DIR}/sv2v.exe
     )
 else()
     # Linux: chmod, since a commit from Windows can drop the executable bit
-    add_custom_target(copy_yosys_bundle ALL
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${APP_DIR}/yosys_bundle
-        COMMAND cp -r ${THIRD_PARTY_DIR}/yosys_bundle ${APP_DIR}
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${THIRD_PARTY_DIR}/sv2v/linux/sv2v ${APP_DIR}/sv2v
-        COMMAND chmod -R a+x ${APP_DIR}/yosys_bundle/bin ${APP_DIR}/yosys_bundle/libexec ${APP_DIR}/sv2v
-                ${APP_DIR}/yosys_bundle/lib/ld-linux-x86-64.so.2 ${APP_DIR}/yosys_bundle/lib/yosys-abc
+    add_custom_target(copy_yosys ALL
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${APP_DIR}/yosys_linux ${APP_DIR}/yosys_bundle ${APP_DIR}/sv2v
+        COMMAND cp -r ${THIRD_PARTY_DIR}/yosys_linux ${APP_DIR}
+        COMMAND chmod -R a+x ${APP_DIR}/yosys_linux/bin ${APP_DIR}/yosys_linux/libexec
+                ${APP_DIR}/yosys_linux/lib/ld-linux-x86-64.so.2 ${APP_DIR}/yosys_linux/lib/yosys-abc
     )
 endif()
 
@@ -54,7 +52,7 @@ else()
     include(${THIRD_PARTY_DIR}/graphviz-support/Graphviz.cmake)
 
     # So building just the app still puts the tools in place
-    add_dependencies(BitSimulator copy_yosys_bundle copy_graphviz_dot)
+    add_dependencies(BitSimulator copy_yosys copy_graphviz_dot)
 endif()
 
 # Tests: -DBITSIM_BUILD_TESTS=ON, then the "check" target

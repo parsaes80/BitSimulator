@@ -25,7 +25,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
 Copy-Item $exe $stage
-foreach ($item in "oss-cad-suite", "ghdl", "licenses", "sv2v.exe", "dot.exe") {
+foreach ($item in "yosys_windows", "ghdl", "licenses", "dot.exe") {
     if (-not (Test-Path "$appDir\$item")) { throw "The build has no $item in $appDir" }
     Copy-Item -Recurse "$appDir\$item" $stage
 }

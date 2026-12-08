@@ -108,7 +108,7 @@ inline bool hdlToolsAvailable()
 {
     using namespace Qt::StringLiterals;
     const ToolPaths tools = ToolPaths::bundled();
-    return QFile::exists(tools.yosys) && QFile::exists(tools.dot) && QFile::exists(tools.sv2v);
+    return QFile::exists(tools.yosys) && QFile::exists(tools.dot);
 }
 // Answers the next modal dialog once it opens, as the user would
 inline void whenDialogOpens(std::function<void(QWidget*)> answer)
@@ -140,7 +140,7 @@ inline void pressButton(QWidget* dialog, QMessageBox::StandardButton button)
 }
 
 // if (!hdlToolsAvailable()) QSKIP(MissingHdlTools);
-inline constexpr const char* MissingHdlTools = "yosys, Graphviz dot or sv2v was not found in the working directory";
+inline constexpr const char* MissingHdlTools = "yosys or Graphviz dot was not found in the working directory";
 
 // The application window, with shortcuts to what the tests use
 struct App {

@@ -1,0 +1,5 @@
+v 4
+file . "../../src/std/v93/textio-body.vhdl" "98da9b56e88996a243b21238f50a3ff4dc5b5aeb" "20261207085212.433":
+  package body textio at 18( 760) + 0 on 12;
+file . "../../src/std/v93/textio.vhdl" "0be31223749a9042fd2e700ce9a5d9011fcc9281" "20261207085212.403":
+  package textio at 19( 820) + 0 on 11 body;

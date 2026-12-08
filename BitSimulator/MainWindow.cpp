@@ -135,10 +135,10 @@ void MainWindow::setup()
     // Whatever tab Designer last saved
     ui.tabWidget->setCurrentWidget(ui.CircuitTab);
 #ifdef Q_OS_WASM
-    // A web page cannot read a folder; yosys (about 50 MB) starts downloading when the Compile tab opens
+    // A web page cannot read a folder; yosys (about 85 MB) starts downloading when the Compile tab opens
     ui.tabWidget->removeTab(ui.tabWidget->indexOf(ui.CompileDirTab));
-    ui.hdlEditorHint->setText(tr("Put your Verilog code in the editor; the top module is found automatically. VHDL and "
-                                 "SystemVerilog code need the desktop app. The first compile downloads Yosys (about 50 MB)."));
+    ui.hdlEditorHint->setText(tr("Put your Verilog or SystemVerilog code in the editor; the top module is found automatically. "
+                                 "VHDL code needs the desktop app. The first compile downloads Yosys (about 85 MB)."));
     connect(ui.tabWidget, &QTabWidget::currentChanged, this, [this] {
         if (ui.tabWidget->currentWidget() == ui.hdlEditorTab) HDLCompiler::preloadTools();
     });
@@ -237,7 +237,7 @@ void MainWindow::setupHdlEditor()
     ui.hdlEditor->setTabStopDistance(4 * QFontMetricsF(font).horizontalAdvance(u' '));
     ui.hdlEditor->setLineWrapMode(QPlainTextEdit::NoWrap);
 #ifdef Q_OS_WASM
-    ui.hdlEditor->setPlaceholderText(tr("Enter your Verilog code here..."));
+    ui.hdlEditor->setPlaceholderText(tr("Enter your Verilog or SystemVerilog code here..."));
 #else
     ui.hdlEditor->setPlaceholderText(tr("Enter your SystemVerilog, Verilog, or VHDL code here..."));
 #endif
@@ -949,10 +949,10 @@ QString aboutText(ColorScheme scheme)
                            "<p>The full BitSimulator is a desktop app for Linux and Windows: %1. It is faster, "
                            "and it does what a web page can't:</p>"
                            "<ul>"
-                           "<li>VHDL, and SystemVerilog packages and imports</li>"
+                           "<li>VHDL</li>"
                            "<li>Compiling a whole folder of files (the Compile Dir tab)</li>"
                            "<li>Saving circuits as files anywhere on your computer</li>"
-                           "<li>Compiling right away, without first downloading Yosys (about 50 MB)</li>"
+                           "<li>Compiling right away, without first downloading Yosys (about 85 MB)</li>"
                            "<li>Large designs: Yosys and dot run natively, and the simulation runs on its own thread</li>"
                            "</ul>")
                 .arg(htmlLink(AboutRepository + u"/releases"_s, MainWindow::tr("download it from GitHub")));
@@ -974,11 +974,14 @@ QString aboutText(ColorScheme scheme)
                      licenseLink(u"GPL-3.0.txt"_s, u"GNU GPLv3"_s), qtLinking,
                      htmlLink(u"https://download.qt.io/archive/qt/"_s, u"download.qt.io"_s));
 #ifdef Q_OS_WASM
-    text += MainWindow::tr("<li><b>Yosys</b>: synthesis, compiled to WebAssembly by the %1 project. %2.</li>")
-                .arg(htmlLink(u"https://yowasp.org/"_s, u"YoWASP"_s), licenseLink(u"Yosys-ISC.txt"_s, u"ISC License"_s));
+    text += MainWindow::tr("<li><b>Yosys</b>: synthesis, compiled to WebAssembly by the %1 project. %2; the libraries built into it, "
+                           "such as slang and sv-elab, which read SystemVerilog: %3.</li>")
+                .arg(htmlLink(u"https://yowasp.org/"_s, u"YoWASP"_s), licenseLink(u"Yosys-ISC.txt"_s, u"ISC License"_s),
+                     licenseLink(u"Yosys-libraries.txt"_s, MainWindow::tr("their licenses")));
 #else
-    text += MainWindow::tr("<li><b>Yosys</b>: synthesis. %1.</li>").arg(licenseLink(u"Yosys-ISC.txt"_s, u"ISC License"_s));
-    text += MainWindow::tr("<li><b>sv2v</b>: SystemVerilog to Verilog. %1.</li>").arg(licenseLink(u"sv2v-BSD-3.txt"_s, u"BSD 3-Clause License"_s));
+    text += MainWindow::tr("<li><b>Yosys</b>: synthesis. %1; the libraries built into it, such as slang and sv-elab, which read "
+                           "SystemVerilog: %2.</li>")
+                .arg(licenseLink(u"Yosys-ISC.txt"_s, u"ISC License"_s), licenseLink(u"Yosys-libraries.txt"_s, MainWindow::tr("their licenses")));
     text += MainWindow::tr("<li><b>GHDL</b>: VHDL to Verilog. %1; its source code is at %2.</li>")
                 .arg(licenseLink(u"GHDL-GPL-2.0-or-later.txt"_s, u"GNU GPL 2.0 or later"_s), htmlLink(u"https://github.com/ghdl/ghdl"_s, u"github.com/ghdl/ghdl"_s));
 #endif

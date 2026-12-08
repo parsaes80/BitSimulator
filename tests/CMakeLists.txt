@@ -47,7 +47,7 @@ function(bitsim_add_test name)
     # See above
     set_source_files_properties(${name}.cpp PROPERTIES OBJECT_DEPENDS ${BITSIM_APP_SOURCE_DIR}/BitSimulator.ui)
     target_link_libraries(${name} PRIVATE bitsim_under_test Qt6::Test)
-    add_dependencies(${name} copy_yosys_bundle copy_graphviz_dot)
+    add_dependencies(${name} copy_yosys copy_graphviz_dot)
 
     add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${BITSIM_TEST_WORKING_DIR})
     set_tests_properties(${name} PROPERTIES TIMEOUT 600)

@@ -27,6 +27,10 @@ private slots:
     void resetInputsStayZero();
     void everyKindOfFlipFlop();
     void aFlipFlopWithAsyncSetAndResetIsReported();
+    void twoParameterSetsBecomeTwoModules();
+    void interfacesStructsAndPackageFunctions();
+    void delaysAndDisplaysAreIgnored();
+    void pathsKeepQuotesAndDollarSigns();
     void vhdlIsRecognized();
     void vhdlFromTheEditorBecomesBlocksAndRuns();
     void anEntityWithTwoSetsOfGenericsKeepsBothModules();

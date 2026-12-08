@@ -734,7 +734,7 @@ void TestLifecycle::aFailedCompileKeepsTheCircuitAndShowsTheError()
 
     auto* box = app.window.findChild<QMessageBox*>(u"compileErrorBox"_s);
     QVERIFY(box && box->isVisible());
-    QVERIFY2(box->informativeText().contains(u"Parse error"_s), qPrintable(box->informativeText()));
+    QVERIFY2(box->informativeText().contains(u"ERROR: expected"_s), qPrintable(box->informativeText()));
     box->close();
 
     app.start->click();                                              // the kept circuit still works
