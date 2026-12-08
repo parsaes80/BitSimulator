@@ -1,0 +1,26 @@
+# Ubuntu packages for the release workflow's Linux job; changing this list refreshes its apt cache
+# Build tools
+ninja-build
+bison
+flex
+patchelf
+# The smoke tests' X11 and Wayland servers
+xvfb
+weston
+# What Qt's X11 and Wayland plugins need, which linuxdeploy copies into the zip
+libgl-dev
+libegl-dev
+libfontconfig1
+libxkbcommon-x11-0
+libxcb-cursor0
+libxcb-icccm4
+libxcb-image0
+libxcb-keysyms1
+libxcb-render-util0
+libxcb-shape0
+libxcb-xinerama0
+libxcb-xkb1
+libwayland-client0
+libwayland-cursor0
+libwayland-egl1
+libxkbcommon0

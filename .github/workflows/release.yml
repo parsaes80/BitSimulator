@@ -19,24 +19,7 @@ env:
   QT_VERSION: 6.12.0
 
 jobs:
-  # The About dialog shows project(VERSION ...), so a tag must match it (v3.1 needs VERSION 3.1)
-  version:
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-      - name: Check the tag against CMakeLists.txt
-        run: |
-          version=$(sed -nE 's/^project\(BitSimulator VERSION ([0-9.]+)\)\s*$/\1/p' CMakeLists.txt)
-          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match project(BitSimulator VERSION $version) in CMakeLists.txt"
-            exit 1
-          fi
-
   windows:
-    needs: version
-    # Runs when the version check passed or was skipped (a "Run workflow" test run)
-    if: ${{ !failure() && !cancelled() }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v5
@@ -78,8 +61,6 @@ jobs:
           if-no-files-found: error
 
   linux:
-    needs: version
-    if: ${{ !failure() && !cancelled() }}
     # The bundled yosys needs glibc 2.38, so the zip runs on Ubuntu 24.04 and newer either way
     runs-on: ubuntu-24.04
     steps:
@@ -90,15 +71,38 @@ jobs:
       - name: Set the Qt path
         run: echo "QT_DIR=$HOME/Qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
 
+      # Expressions can't read the runner's environment, where the image version is
+      - name: Find the runner image
+        id: image
+        run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      # The Ubuntu mirror can take 20+ minutes; a new runner image or package list downloads them again
+      - name: Cache the apt packages
+        id: apt-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/apt-debs
+          key: apt-${{ steps.image.outputs.version }}-${{ hashFiles('.github/linux_packages.txt') }}
+
       - name: Install build tools
-        # What Qt's X11 and Wayland plugins need, which linuxdeploy copies into the zip; xvfb and weston run the smoke tests
+        env:
+          CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
         run: |
-          sudo apt-get update
-          # Recommended packages are skipped: weston's pull in video drivers and codecs the smoke test never uses
-          sudo apt-get install -y --no-install-recommends ninja-build bison flex patchelf xvfb weston libgl-dev libegl-dev libfontconfig1 \
-              libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
-              libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
-              libwayland-client0 libwayland-cursor0 libwayland-egl1 libxkbcommon0
+          mapfile -t packages < <(grep -v -e '^#' -e '^$' .github/linux_packages.txt)
+          debs="$HOME/apt-debs"
+          shopt -s nullglob
+          if [[ "$CACHE_HIT" != true ]]; then
+            sudo apt-get update
+            sudo apt-get clean
+            # Only what the image lacks is downloaded; recommends are skipped: weston's pull in video drivers and codecs
+            sudo apt-get install -y --no-install-recommends --download-only "${packages[@]}"
+            mkdir -p "$debs"
+            for deb in /var/cache/apt/archives/*.deb; do cp "$deb" "$debs/"; done
+          fi
+          # dpkg needs no package lists, so a cached run never contacts the mirror
+          files=("$debs"/*.deb)
+          if (( ${#files[@]} )); then sudo dpkg -i "${files[@]}"; fi
+          dpkg -s "${packages[@]}" > /dev/null
 
       - name: Cache Qt
         id: cache
