@@ -77,43 +77,93 @@ SourceProps SourceProps::constantOf(std::uint64_t value, int bits)
     return p;
 }
 
-// The value at `tick` (0 = first tick of the run); bit i drives pin i
-std::uint64_t SourceProps::valueAt(std::uint64_t tick) const
+namespace {
+// 64 x 64 -> 128 bits, without __int128 (MSVC has none)
+void multiply(std::uint64_t a, std::uint64_t b, std::uint64_t& high, std::uint64_t& low)
 {
-    const std::uint64_t mask = bits >= MaxBits ? ~std::uint64_t{0} : (std::uint64_t{1} << std::max(bits, 0)) - 1;
+    const std::uint64_t a0 = a & 0xFFFF'FFFF, a1 = a >> 32, b0 = b & 0xFFFF'FFFF, b1 = b >> 32;
+    const std::uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    const std::uint64_t middle = (p00 >> 32) + (p01 & 0xFFFF'FFFF) + (p10 & 0xFFFF'FFFF);
+    low = (middle << 32) | (p00 & 0xFFFF'FFFF);
+    high = p11 + (p01 >> 32) + (p10 >> 32) + (middle >> 32);
+}
+
+// Word `word` of start ± n·step in two's complement; it fits in 128 bits, so words 2 and up are 0, or all ones below zero
+std::uint64_t countWord(std::uint64_t start, std::uint64_t n, std::uint64_t step, bool down, int word)
+{
+    std::uint64_t high = 0, low = 0;
+    multiply(n, step, high, low);
+    if (!down) {
+        const std::uint64_t sum = start + low;
+        if (word == 0) return sum;
+        return word == 1 ? high + (sum < start) : 0;
+    }
+    const bool borrow = start < low;
+    if (word == 0) return start - low;
+    if (word == 1) return std::uint64_t{0} - high - borrow;
+    return high != 0 || borrow ? ~std::uint64_t{0} : 0;   // below zero: all ones, as it wraps
+}
+}
+
+std::uint64_t SourceProps::wordAt(std::uint64_t tick, int word) const
+{
+    const int width = std::clamp(bits, 1, MaxBits);
+    if (word < 0 || word >= (width + 63) / 64) return 0;
+    const int pinsInWord = std::min(64, width - 64 * word);
+    const std::uint64_t mask = pinsInWord == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << pinsInWord) - 1;
     const std::uint64_t n = tick / static_cast<std::uint64_t>(std::max(ticksPerStep, 1));   // which step
 
     switch (mode) {
     case SourceMode::Counter:
-        // Unsigned arithmetic wraps at 2^64; the mask then wraps it at the bit width
-        return (countDown ? start - n * step : start + n * step) & mask;
+        // Wraps at the bit width: two's complement, cut to the pins
+        return countWord(start, n, step, countDown, word) & mask;
     case SourceMode::GrayCode: {
-        const std::uint64_t count = (countDown ? start - n : start + n) & mask;
-        return (count ^ (count >> 1)) & mask;
+        // count ^ (count >> 1), where the shift brings in the next word's lowest bit
+        const auto count = [&](int w) {
+            if (w >= (width + 63) / 64) return std::uint64_t{0};
+            const int pins = std::min(64, width - 64 * w);
+            return countWord(start, n, 1, countDown, w) & (pins == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << pins) - 1);
+        };
+        const std::uint64_t here = count(word);
+        return (here ^ (here >> 1) ^ (count(word + 1) << 63)) & mask;
     }
     case SourceMode::WalkingOne: {
-        const int width = std::clamp(bits, 1, MaxBits);
         const int pin = static_cast<int>(n % static_cast<std::uint64_t>(width));
-        return std::uint64_t{1} << (countDown ? width - 1 - pin : pin);
+        const int lit = countDown ? width - 1 - pin : pin;
+        return lit / 64 == word ? std::uint64_t{1} << (lit % 64) : 0;
     }
-    case SourceMode::Random:
-        return sourceHash((std::uint64_t{seed} << 32) ^ sourceHash(n)) & mask;
+    case SourceMode::Random: {
+        // Word 0 as before 64-bit words, so saved circuits keep their sequence; the others hashed from it
+        const std::uint64_t first = sourceHash((std::uint64_t{seed} << 32) ^ sourceHash(n));
+        return (word == 0 ? first : sourceHash(first + std::uint64_t(word))) & mask;
+    }
     case SourceMode::List:
-        if (values.isEmpty()) return 0;
+        if (values.isEmpty() || word > 0) return 0;
         return values[stepIndex(n, values.size(), repeat)] & mask;
     case SourceMode::Waveforms: {
         std::uint64_t value = 0;
-        const int pins = std::min<int>(std::min(bits, MaxBits), static_cast<int>(waves.size()));
-        for (int pin = 0; pin < pins; pin++) {
+        const int end = std::min<int>(64 * word + pinsInWord, static_cast<int>(waves.size()));
+        for (int pin = 64 * word; pin < end; pin++) {
             const QList<bool>& wave = waves[pin];
-            if (!wave.isEmpty() && wave[stepIndex(n, wave.size(), repeat)]) value |= std::uint64_t{1} << pin;
+            if (!wave.isEmpty() && wave[stepIndex(n, wave.size(), repeat)]) value |= std::uint64_t{1} << (pin - 64 * word);
         }
         return value;
     }
     case SourceMode::Constant:
-        return constant & mask;
+        return word == 0 ? constant & mask : 0;
     }
     return 0;
+}
+
+std::vector<bool> SourceProps::bitsAt(std::uint64_t tick) const
+{
+    std::vector<bool> result(static_cast<size_t>(std::clamp(bits, 1, MaxBits)));
+    std::uint64_t word = 0;
+    for (size_t pin = 0; pin < result.size(); pin++) {
+        if (pin % 64 == 0) word = wordAt(tick, static_cast<int>(pin / 64));
+        result[pin] = (word >> (pin % 64)) & 1;
+    }
+    return result;
 }
 
 int SourceProps::minimumBits() const

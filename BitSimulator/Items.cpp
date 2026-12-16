@@ -461,18 +461,18 @@ void SourceItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option
     painter->setFont(font);
 
     // Tick 0's value when not running
-    const u64 current = value();
-    const QString text = QString::number(current);
+    const QString text = m_props.bits <= 64 ? QString::number(value()) : formatValue(m_props.bitsAt(m_tick), Radix::Unsigned);
 
     // Gray at all 0, teal at all 1, in between by how many are 1
-    const u64 pins = m_props.bits >= 64 ? current : current & ((u64(1) << m_props.bits) - 1);
-    const double ones = sim_values_visible ? double(std::popcount(pins)) / m_props.bits : 0.0;
-    const QColor fill = theme.sourceFill(ones);
+    int ones = 0;
+    for (int word = 0; word < m_props.wordCount(); word++) ones += std::popcount(m_props.wordAt(m_tick, word));
+    const double share = sim_values_visible ? double(ones) / m_props.bits : 0.0;
+    const QColor fill = theme.sourceFill(share);
     const QColor textColor = theme.textOn(fill);
     QColor nameLine = textColor;
     nameLine.setAlpha(120);
 
-    painter->setPen(QPen(theme.sourceOutline(ones), 2));
+    painter->setPen(QPen(theme.sourceOutline(share), 2));
     painter->setBrush(fill);
     painter->drawRoundedRect(m_rect, 3, 3);
     painter->setPen(textColor);
@@ -491,7 +491,8 @@ void SourceItem::setName(const QString& name)
 void SourceItem::setTick(u64 tick)
 {
     if (tick == m_tick) return;
-    const bool changed = m_props.valueAt(tick) != value();
+    bool changed = false;
+    for (int word = 0; word < m_props.wordCount() && !changed; word++) changed = m_props.wordAt(tick, word) != m_props.wordAt(m_tick, word);
     m_tick = tick;
     if (changed) update();
 }

@@ -1,5 +1,6 @@
 #include "PropertiesPanel.h"
 #include "CircuitCanvas.h"
+#include "Waveform.h"   // formatValue
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -641,12 +642,12 @@ QString sourceModeInfo(SourceMode mode)
 QString sourcePreview(const SourceProps& props)
 {
     if (props.mode == SourceMode::Constant)
-        return PropertiesPanel::tr("Outputs %1").arg(props.valueAt(0));
+        return PropertiesPanel::tr("Outputs %1").arg(props.valueAt(0));   // a typed constant has at most 64 bits
 
     constexpr int shownSteps = 8;
     QStringList values;
     for (int step = 0; step < shownSteps; step++) {
-        values << QString::number(props.valueAt(std::uint64_t(step) * std::uint64_t(props.ticksPerStep)));
+        values << formatValue(props.bitsAt(std::uint64_t(step) * std::uint64_t(props.ticksPerStep)), Radix::Unsigned);
     }
     return PropertiesPanel::tr("Steps: %1, ...").arg(values.join(u", "_s));
 }

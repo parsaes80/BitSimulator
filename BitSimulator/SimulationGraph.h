@@ -28,7 +28,7 @@ struct Gate {
     Gate(GateType t, std::vector<u32> inIds, u32 outId) : inIDs(std::move(inIds)), outID(outId), gateType(t) {}
 };
 
-// Drives props.valueAt(tick) onto outIDs every tick
+// Drives props.wordAt(tick, ...) onto outIDs every tick, 64 pins per word
 struct Source {
     std::vector<u32> outIDs;   // lowest bit first; 0 = not connected
     SourceProps props;

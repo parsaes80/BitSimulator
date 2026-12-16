@@ -1177,7 +1177,7 @@ std::expected<void, QString> writeVcd(QIODevice& out, const WaveformModel& model
                 if (child != scopes[scope].children.end()) {
                     scope = *child;
                 } else {
-                    scopes.append({name, {}, {}});
+                    scopes.append(Scope{name, {}, {}});
                     scopes[scope].children.append(int(scopes.size() - 1));
                     scope = int(scopes.size() - 1);
                 }

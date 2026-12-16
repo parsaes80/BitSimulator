@@ -174,11 +174,12 @@ void Simulator::tick() {
 
     const u64 tick = m_tick++;
     for (const auto& source : m_sources) {
-        const u64 value = source.props.valueAt(tick);
+        u64 value = 0;
         for (size_t bit = 0; bit < source.outIDs.size(); bit++) {
+            if (bit % 64 == 0) value = source.props.wordAt(tick, int(bit / 64));
             const u32 net = source.outIDs[bit];
             if (net == 0) {continue;}
-            const u8 level = (value >> bit) & 1;
+            const u8 level = (value >> (bit % 64)) & 1;
             if (m_nets[net] != level) {
                 m_nets[net] = level;
                 enqueue(net);

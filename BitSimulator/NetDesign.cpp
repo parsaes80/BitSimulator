@@ -87,7 +87,7 @@ std::optional<ItemProps> NetNode::schematicProps(const NodePins& pins, bool topL
     // 1-bit inputs toggle (a clock) but resets stay 0; wider ones count, 2 ticks per value
     if (isModulePort(IOType::IN)) {
         if (width == 1 && isResetName(id)) return SourceProps::constantOf(0, 1);
-        return width == 1 ? SourceProps::waveform({false, true}) : SourceProps::counter(std::clamp(width, 1, SourceProps::MaxBits), 2);
+        return width == 1 ? SourceProps::waveform({false, true}) : SourceProps::counter(width, 2);
     }
     return DisplayProps{std::max(width, 1), 0};
 }

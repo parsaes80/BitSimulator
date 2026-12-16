@@ -101,7 +101,8 @@ void TestItemProps::normalizedSource()
     QCOMPARE(SourceProps::list({}, 1).normalized().values, (QList<std::uint64_t>{0}));
     // Limits
     QCOMPARE(SourceProps::counter(0).normalized().bits, 1);
-    QCOMPARE(SourceProps::counter(200).normalized().bits, SourceProps::MaxBits);
+    QCOMPARE(SourceProps::counter(200).normalized().bits, 200);   // wider than 64 bits keeps every pin
+    QCOMPARE(SourceProps::counter(SourceProps::MaxBits + 5).normalized().bits, SourceProps::MaxBits);
     QCOMPARE(SourceProps::counter(4, 0).normalized().ticksPerStep, 1);
     QList<std::uint64_t> tooLong(SourceProps::MaxSteps + 5, 1);
     QCOMPARE(SourceProps::list(tooLong, 1).normalized().values.size(), SourceProps::MaxSteps);
@@ -176,6 +177,101 @@ void TestItemProps::walkingOneMovesAcrossThePins()
     walk.bits = 64;
     walk.countDown = false;
     QCOMPARE(walk.valueAt(63), std::uint64_t{1} << 63);
+}
+
+void TestItemProps::countersCarryAcrossWords()
+{
+    using Words = QList<std::uint64_t>;
+    const auto words = [](const SourceProps& p, std::uint64_t tick) {
+        Words w;
+        for (int i = 0; i < p.wordCount(); i++) w.append(p.wordAt(tick, i));
+        return w;
+    };
+    constexpr std::uint64_t ones = ~std::uint64_t{0};
+
+    SourceProps up = SourceProps::counter(200);
+    QCOMPARE(up.wordCount(), 4);
+    up.start = ones;
+    QCOMPARE(words(up, 0), (Words{ones, 0, 0, 0}));
+    QCOMPARE(words(up, 1), (Words{0, 1, 0, 0}));       // the carry goes into the next word
+
+    // Below zero it wraps to all ones, cut at pin 199
+    SourceProps down = SourceProps::counter(200);
+    down.countDown = true;
+    QCOMPARE(words(down, 1), (Words{ones, ones, ones, 0xFF}));
+
+    // n·step needs more than 64 bits: 3 · (2^64 - 1) = 2 · 2^64 + 2^64 - 3
+    SourceProps big = SourceProps::counter(130);
+    big.step = ones;
+    QCOMPARE(words(big, 3), (Words{ones - 2, 2, 0}));
+
+    // The largest count there is: 1 + (2^64 - 1)^2 = (2^64 - 2) · 2^64 + 2
+    big.start = 1;
+    QCOMPARE(words(big, ones), (Words{2, ones - 1, 0}));
+}
+
+void TestItemProps::grayCodeAndWalkingOnePastBit63()
+{
+    // Through the boundary between word 0 and word 1, one pin changes per step
+    SourceProps gray = SourceProps::counter(128);
+    gray.mode = SourceMode::GrayCode;
+    gray.start = ~std::uint64_t{0} - 3;
+    for (std::uint64_t tick = 0; tick < 8; tick++) {
+        const int changed = std::popcount(gray.wordAt(tick, 0) ^ gray.wordAt(tick + 1, 0))
+                          + std::popcount(gray.wordAt(tick, 1) ^ gray.wordAt(tick + 1, 1));
+        QCOMPARE(changed, 1);
+    }
+    QCOMPARE(gray.wordAt(4, 1), std::uint64_t(1));        // 2^64 in Gray code: pins 63 and 64
+    QCOMPARE(gray.wordAt(4, 0), std::uint64_t{1} << 63);
+
+    SourceProps walk = SourceProps::counter(130);
+    walk.mode = SourceMode::WalkingOne;
+    QCOMPARE(walk.wordAt(129, 2), std::uint64_t(2));
+    QCOMPARE(walk.wordAt(129, 0), std::uint64_t(0));
+    QCOMPARE(walk.wordAt(130, 0), std::uint64_t(1));       // then back to pin 0
+    walk.countDown = true;
+    QCOMPARE(walk.wordAt(0, 2), std::uint64_t(2));         // starts on the top pin
+}
+
+void TestItemProps::wideRandomUsesEveryBit()
+{
+    SourceProps random = SourceProps::counter(200);
+    random.mode = SourceMode::Random;
+    random.seed = 7;
+
+    // Word 0 is the sequence a 64-bit source has, so saved circuits keep theirs
+    SourceProps narrow = random;
+    narrow.bits = 64;
+    QCOMPARE(random.wordAt(5, 0), narrow.valueAt(5));
+
+    std::vector<bool> seen(200, false);
+    for (std::uint64_t tick = 0; tick < 64; tick++) {
+        const std::vector<bool> bits = random.bitsAt(tick);
+        QCOMPARE(bits.size(), std::size_t(200));
+        for (size_t i = 0; i < bits.size(); i++) seen[i] = seen[i] || bits[i];
+        QVERIFY(random.wordAt(tick, 1) != random.wordAt(tick, 2));
+        QCOMPARE(random.wordAt(tick, 3) >> 8, std::uint64_t(0));   // nothing past pin 199
+    }
+    QVERIFY(std::ranges::all_of(seen, [](bool b) { return b; }));
+}
+
+void TestItemProps::widePatternsAndConstants()
+{
+    SourceProps waves = SourceProps::waveform({false});
+    waves.bits = 70;
+    waves = waves.normalized();
+    waves.waves[69] = {false, true};
+    QCOMPARE(waves.wordAt(0, 1), std::uint64_t(0));
+    QCOMPARE(waves.wordAt(1, 1), std::uint64_t{1} << 5);   // pin 69 is bit 5 of word 1
+
+    SourceProps constant = SourceProps::constantOf(0xABCD, 100);
+    QCOMPARE(constant.wordAt(0, 0), std::uint64_t(0xABCD));
+    QCOMPARE(constant.wordAt(0, 1), std::uint64_t(0));
+    QCOMPARE(constant.wordAt(0, 2), std::uint64_t(0));      // past the last word
+
+    const std::vector<bool> bits = constant.bitsAt(0);
+    QCOMPARE(bits.size(), std::size_t(100));
+    QVERIFY(bits[0] && !bits[1] && bits[15] && !bits[16] && !bits[99]);
 }
 
 void TestItemProps::randomIsRepeatableAndUsesEveryBit()

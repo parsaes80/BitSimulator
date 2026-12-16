@@ -271,6 +271,23 @@ void TestHdlCompiler::inputsBecomeSourcesCoveringTheirWidth()
     }
 }
 
+void TestHdlCompiler::inputsWiderThan64BitsDriveEveryBit()
+{
+    // An unpacked array arrives as one 128-bit port; its Source used to stop at 64 pins and leave the rest undriven
+    const CompileRun run = compile(u"module top(input logic [7:0] a [16], output logic [7:0] y [16]);\n"
+        "always_comb for (int i = 0; i < 16; i++) y[i] = ~a[i];\nendmodule\n"_s);
+    QVERIFY2(run.ok, qPrintable(run.errors.join(u'\n')));
+
+    CircuitScene scene;
+    scene.receiveDesign(run.design);
+    const QList<SourceItem*> sources = TestSupport::itemsOfType<SourceItem>(&scene);
+    QCOMPARE(sources.size(), 1);
+    QCOMPARE(sources[0]->sourceProps().bits, 128);
+    const QList<PortItem*> pins = sources[0]->getOutputPorts();
+    QCOMPARE(pins.size(), 128);
+    for (qsizetype i = 0; i < pins.size(); i++) QVERIFY2(!pins[i]->getConnections().isEmpty(), qPrintable(u"pin %1"_s.arg(i)));
+}
+
 void TestHdlCompiler::aFolderOfFilesWithSubmodulesAndIncludes()
 {
     // cpu.sv uses an adder from another folder sized by a header in a third; names have spaces

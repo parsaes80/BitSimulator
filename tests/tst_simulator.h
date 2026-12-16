@@ -18,6 +18,7 @@ private slots:
     void registers();
     void sourcesStepThroughTheirValuesAndRepeat();
     void aSourceDrivesEachOfItsPins();
+    void aWideSourceDrivesPinsPastBit63();
     void emptyCircuitRuns();
     void firstResultComesAtOnce();
     void resultsCarryTheRunId();

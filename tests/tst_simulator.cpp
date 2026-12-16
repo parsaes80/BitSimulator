@@ -373,6 +373,34 @@ void TestSimulator::aSourceDrivesEachOfItsPins()
     }
 }
 
+void TestSimulator::aWideSourceDrivesPinsPastBit63()
+{
+    // A 200-bit counter: pin 63 on net 1, pin 64 on net 2, pin 199 on net 3; it carries into pin 64 after 2 steps
+    SourceProps up = SourceProps::counter(200);
+    up.start = ~u64(0) - 1;
+    std::vector<u32> pins(200, 0);
+    pins[63] = 1;
+    pins[64] = 2;
+    pins[199] = 3;
+    ExportGraph graph;
+    graph.sources.push_back(Source(pins, up));
+    // Counting down from 0, every pin is 1 from the second tick: pin 199 on net 4
+    SourceProps down = SourceProps::counter(200);
+    down.countDown = true;
+    std::vector<u32> top(200, 0);
+    top[199] = 4;
+    graph.sources.push_back(Source(top, down));
+    graph.numNets = 4;
+
+    const auto results = run(graph, 4);
+    for (int tick = 0; tick < 4; tick++) {
+        QCOMPARE(bool(results[tick].netValues[1]), tick < 2);
+        QCOMPARE(bool(results[tick].netValues[2]), tick >= 2);
+        QCOMPARE(bool(results[tick].netValues[3]), false);
+        QCOMPARE(bool(results[tick].netValues[4]), tick >= 1);
+    }
+}
+
 void TestSimulator::emptyCircuitRuns()
 {
     const auto results = run(ExportGraph{}, 3);

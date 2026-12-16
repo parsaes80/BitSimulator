@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <QString>
 #include <variant>
+#include <vector>
 
 // Also the defaults of the tool that places new components, so one editor serves both
 
@@ -61,7 +62,7 @@ enum class SourceMode : std::uint8_t {
 };
 
 struct SourceProps {
-    static constexpr int MaxBits = 64;
+    static constexpr int MaxBits = 65536;           // a guard only: values are kept 64 bits per word, so any width works
     static constexpr int MaxSteps = 65536;
     static constexpr int MaxTicksPerStep = 1000000;
 
@@ -87,7 +88,11 @@ struct SourceProps {
     // Pins needed to represent the list or constant, independent of the configured width.
     int minimumBits() const;
     SourceProps normalized() const;
-    std::uint64_t valueAt(std::uint64_t tick) const;
+    // The value at `tick` (0 = first tick of the run), 64 pins per word: word w holds pins 64w to 64w+63, lowest first
+    std::uint64_t wordAt(std::uint64_t tick, int word) const;
+    std::uint64_t valueAt(std::uint64_t tick) const { return wordAt(tick, 0); }   // pins 0-63
+    std::vector<bool> bitsAt(std::uint64_t tick) const;                            // every pin, lowest first
+    int wordCount() const { return (bits > 0 ? bits + 63 : 64) / 64; }
 
     bool operator==(const SourceProps&) const = default;
 };

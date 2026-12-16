@@ -11,6 +11,7 @@ private slots:
     void everyWireHasADriver();
     void componentsGetDifferentPositions();
     void inputsBecomeSourcesCoveringTheirWidth();
+    void inputsWiderThan64BitsDriveEveryBit();
     void aFolderOfFilesWithSubmodulesAndIncludes();
     void packagesAndImportsInAnyFileOrder();
     void aFolderCompileReportsErrors();

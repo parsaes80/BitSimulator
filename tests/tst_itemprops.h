@@ -16,6 +16,10 @@ private slots:
     void grayCodeChangesOnePinPerStep();
     void walkingOneMovesAcrossThePins();
     void randomIsRepeatableAndUsesEveryBit();
+    void countersCarryAcrossWords();
+    void grayCodeAndWalkingOnePastBit63();
+    void wideRandomUsesEveryBit();
+    void widePatternsAndConstants();
     void listRepeatsAndHoldsEachValue();
     void eachPinRepeatsItsOwnWaveform();
     void withoutRepeatTheLastStepStays();

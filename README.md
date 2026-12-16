@@ -14,7 +14,7 @@ Bit Simulator is a free, open source **digital circuit simulator** and **HDL syn
 
 ## Features
 
-- **Schematic editor:** AND, OR, NOT, NAND, NOR, XOR and XNOR gates, multiplexers, flip-flops and latches (D, T, JK, SR), sources up to 64 bits wide, and displays.
+- **Schematic editor:** AND, OR, NOT, NAND, NOR, XOR and XNOR gates, multiplexers, flip-flops and latches (D, T, JK, SR), sources and displays of any width.
 - **HDL to circuit:** compile Verilog, SystemVerilog or VHDL (VHDL-2008), from the built-in editor or a whole project folder. The top module is found automatically, and a design can mix Verilog and VHDL.
 - **Hierarchy:** every submodule becomes a block you can open with a double-click, down to the gates, with live values inside while the circuit runs.
 - **Simulation:** start, pause, continue and reset. Wires light up as they carry a 1, and flip-flops behave as in an HDL simulator: they take their new value at the clock edge, with synchronous or asynchronous resets and enables. Designs as large as a full RISC-V CPU compile and run.
@@ -195,7 +195,7 @@ On Linux, `./run_tests.sh` builds and runs all the tests. On any system, configu
 
 ## Releases
 
-Pushing a version tag (`git push origin v3.2`) builds the Windows and Linux zips on GitHub, runs the tests, checks that each zip starts on its own, and attaches both to a draft release for the tag: add the notes and publish it on the releases page (`.github/workflows/release.yml`). The tag must match `project(BitSimulator VERSION ...)` in `CMakeLists.txt`. **Run workflow** on the Actions tab makes the same zips as a test, without a release.
+Pushing a version tag (`git push origin v3.3`) builds the Windows and Linux zips on GitHub, runs the tests, checks that each zip starts on its own, and attaches both to a draft release for the tag: add the notes and publish it on the releases page (`.github/workflows/release.yml`). The tag must match `project(BitSimulator VERSION ...)` in `CMakeLists.txt`. **Run workflow** on the Actions tab makes the same zips as a test, without a release.
 
 # Third Party Software
 

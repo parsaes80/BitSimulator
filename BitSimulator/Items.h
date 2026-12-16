@@ -141,7 +141,7 @@ public:
     // The tick whose value it shows; 0 when not running
     u64 tick() const { return m_tick; }
     void setTick(u64 tick);
-    u64 value() const { return m_props.valueAt(m_tick); }
+    u64 value() const { return m_props.valueAt(m_tick); }   // pins 0-63
 
     // Compiled inputs show their port name; hand-placed ones have none
     const QString& name() const { return m_name; }
