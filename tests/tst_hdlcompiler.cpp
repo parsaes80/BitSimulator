@@ -344,7 +344,8 @@ void TestHdlCompiler::aFolderCompileReportsErrors()
     const CompileRun broken = compileFiles({dir.path() + "/broken.v"});
     QVERIFY(broken.finished && !broken.ok);
     const QString message = broken.errors.join(u' ');
-    QVERIFY2(message.contains(dir.path() + u"/broken.v:2"_s), qPrintable(message));   // the path as chosen, and the line
+    // The path as chosen, in the system's form (backslashes on Windows), and the line
+    QVERIFY2(message.contains(QDir::toNativeSeparators(dir.path() + u"/broken.v"_s) + u":2"_s), qPrintable(message));
     QVERIFY2(message.contains(u"ERROR: expected"_s) && !message.contains(u"full log"_s), qPrintable(message));
 
     const CompileRun nothing = compileFiles({});
