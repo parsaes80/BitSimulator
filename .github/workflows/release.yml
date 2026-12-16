@@ -50,6 +50,15 @@ jobs:
         run: |
           $env:PATH = "$env:QT_DIR\bin;$env:PATH"
           ctest --test-dir build -C Release --output-on-failure
+          if (-not $LASTEXITCODE) { exit 0 }
+          # A crashed test loses its piped output; run the HDL tests again with their log in a file, and the exit code in hex
+          Push-Location build\BitSimulator
+          $env:QT_QPA_PLATFORM = "offscreen"
+          & ..\tests\Release\tst_hdlcompiler.exe -o hdlcompiler.txt,txt
+          "tst_hdlcompiler exit code: 0x{0:X8}" -f $LASTEXITCODE
+          Get-Content hdlcompiler.txt -ErrorAction SilentlyContinue
+          Pop-Location
+          exit 1
 
       - name: Package
         run: '& ./.github/scripts/package_windows.ps1 -BuildDir build -QtDir $env:QT_DIR -OutDir dist'
