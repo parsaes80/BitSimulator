@@ -288,6 +288,35 @@ void TestHdlCompiler::inputsWiderThan64BitsDriveEveryBit()
     for (qsizetype i = 0; i < pins.size(); i++) QVERIFY2(!pins[i]->getConnections().isEmpty(), qPrintable(u"pin %1"_s.arg(i)));
 }
 
+void TestHdlCompiler::eachCompileStartsWithoutTheOldFiles()
+{
+    const QDir folder(u"Compilation Files"_s);
+    const QStringList made{u"code.v"_s, u"code.vhd"_s, u"vhdl.v"_s, u"sources.f"_s, u"compile.ys"_s, u"code_netlist.json"_s, u"module_*.dot"_s, u"module_*.plain"_s};
+    writeFile(folder.filePath(u"notes.txt"_s), u"mine"_s);   // not the compiler's
+
+    QVERIFY(compile(hierarchicalVerilog).ok);
+    QCOMPARE(folder.entryList({u"module_*.dot"_s}).size(), 4);   // top, add2, ha, dff2
+    QCOMPARE(folder.entryList({u"module_*.plain"_s}).size(), 4);
+    QVERIFY(QDir::current().entryList(made, QDir::Files).isEmpty());   // nothing next to the app
+
+    QVERIFY(compile(u"module top(input wire a, output wire y);\nassign y = ~a;\nendmodule\n"_s).ok);
+    QCOMPARE(folder.entryList(made, QDir::Files, QDir::Name),
+             (QStringList{u"code.v"_s, u"code_netlist.json"_s, u"compile.ys"_s, u"module_0.dot"_s, u"module_0.plain"_s, u"sources.f"_s}));
+
+    // A failed compile leaves no netlist or layout of the one before
+    QVERIFY(!compile(u"module top(\n"_s).ok);
+    QVERIFY(folder.entryList({u"code_netlist.json"_s, u"module_*"_s}).isEmpty());
+
+    // An input in the folder itself is not deleted
+    writeFile(folder.filePath(u"code.v"_s), u"module kept(input wire a, output wire y);\nassign y = a;\nendmodule\n"_s);
+    const CompileRun kept = compileFiles({folder.absoluteFilePath(u"code.v"_s)});
+    QVERIFY2(kept.ok, qPrintable(kept.errors.join(u'\n')));
+    QCOMPARE(kept.design.top, u"kept"_s);
+
+    QVERIFY(folder.exists(u"notes.txt"_s));
+    QFile::remove(folder.filePath(u"notes.txt"_s));
+}
+
 void TestHdlCompiler::aFolderOfFilesWithSubmodulesAndIncludes()
 {
     // cpu.sv uses an adder from another folder sized by a header in a third; names have spaces

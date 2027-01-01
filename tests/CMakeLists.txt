@@ -41,8 +41,9 @@ option(BITSIM_TESTS_OFFSCREEN "Run the GUI tests without showing windows" ON)
 
 set(BITSIM_TESTS "")
 function(bitsim_add_test name)
-    # Per test program: in a static library the images would need Q_INIT_RESOURCE
-    add_executable(${name} ${name}.cpp ${name}.h TestSupport.h ${BITSIM_APP_SOURCE_DIR}/theme/theme.qrc)
+    # Per test program: in a static library the resources would need Q_INIT_RESOURCE
+    add_executable(${name} ${name}.cpp ${name}.h TestSupport.h
+                   ${BITSIM_APP_SOURCE_DIR}/theme/theme.qrc ${BITSIM_APP_SOURCE_DIR}/examples/examples.qrc)
     set_target_properties(${name} PROPERTIES AUTOUIC OFF)
     # See above
     set_source_files_properties(${name}.cpp PROPERTIES OBJECT_DEPENDS ${BITSIM_APP_SOURCE_DIR}/BitSimulator.ui)
@@ -66,6 +67,10 @@ bitsim_add_test(tst_lifecycle)      # Start / Pause / Clear / Compile with the s
 bitsim_add_test(tst_hdlcompiler)    # Verilog -> component graph (needs yosys and dot; skipped otherwise)
 bitsim_add_test(tst_theme)          # light and dark mode, the theme button, the canvas dots
 bitsim_add_test(tst_waveform)       # the waveforms: recording in the simulator, the history, the view
+bitsim_add_test(tst_examples)       # the Examples tab, and every example's circuit running
+
+# These compile HDL in the same working folder, so ctest -j must not overlap them
+set_tests_properties(tst_lifecycle tst_hdlcompiler tst_examples PROPERTIES RESOURCE_LOCK hdl_tools)
 
 # "check" builds and runs every test
 add_custom_target(check
@@ -75,3 +80,9 @@ add_custom_target(check
     USES_TERMINAL
     COMMENT "Running the BitSimulator tests"
 )
+
+# Not a test: makes the circuits of the Examples tab again (BitSimulator/examples/make_examples.sh)
+add_executable(make_examples EXCLUDE_FROM_ALL make_examples.cpp)
+set_target_properties(make_examples PROPERTIES AUTOUIC OFF)
+target_link_libraries(make_examples PRIVATE bitsim_under_test)
+add_dependencies(make_examples copy_yosys copy_graphviz_dot)

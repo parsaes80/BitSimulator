@@ -251,8 +251,8 @@ public:
     QString currentPath() const;                         // e.g. "core/alu"
     void openBlock(BlockItem* block);
     void showLevel(int depth);                           // 0 = the circuit
-    void focusOn(ComponentItem* item);
-    void showWholeCircuit();                             // everything on screen, never magnified                   // jumps and zooms to a component of the circuit, and selects it
+    void focusOn(ComponentItem* item);                   // jumps and zooms to a component of the circuit, and selects it
+    void showWholeCircuit(int coveredRight = 0);         // never magnified; keeps clear of that many pixels at the right
 signals:
     void depthChanged(int depth);
     void statusMessage(const QString& text, int timeoutMs);

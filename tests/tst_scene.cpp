@@ -164,7 +164,7 @@ void TestScene::aDamagedFileChangesNothing()
     twice.wires.append(data.wires[0]);                                 // a second wire into the same input
     refuse(twice, u"Wire 2"_s);
     CircuitData noModule = data;
-    noModule.components.append({BlockProps{u"u"_s, u"adder"_s, {}}, {}, {}});
+    noModule.components.append(SavedComponent{BlockProps{u"u"_s, u"adder"_s, {}}, {}, {}});
     refuse(noModule, u"adder"_s);
 }
 

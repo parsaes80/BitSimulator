@@ -21,6 +21,7 @@ Bit Simulator is a free, open source **digital circuit simulator** and **HDL syn
 - **Waveforms:** a wave viewer for every input, output and block port, with cursors, zoom, radixes and bus splitting. Export to VCD for GTKWave, Surfer or ModelSim.
 - **Stimulus:** sources can count, step through Gray code or a walking one, give random numbers, play a list of values or a drawn waveform, or hold a constant.
 - **Editing:** undo and redo, copy, cut and paste, a search bar to find any input or output, and a Properties panel to change any component after placing it.
+- **Examples:** ready-made circuits to open and run, from a full adder to a RISC-V CPU running C programs, with their code.
 - **Saving:** circuits are saved as `.bitsim` files, compiled designs included, so they open without the HDL files.
 - **Light and dark mode**, following your system's setting.
 - **Runs anywhere:** Windows and Linux apps, and a browser version that needs no install.
@@ -35,6 +36,10 @@ Bit Simulator is a free, open source **digital circuit simulator** and **HDL syn
 **On your computer:** download the zip for your system from the [releases page](https://github.com/parsaes80/BitSimulator/releases), unzip it, and run **BitSimulator**. Everything it needs comes with it.
 
 # Using Bit Simulator
+
+## Examples
+
+The **Examples** tab is the quickest way in. Pick an example to read what it does and what to try, then press **Open circuit** to see it on the canvas, or **Put code in editor** to change its code and compile it yourself. An opened example is a new, untitled circuit, so you can edit and save it freely.
 
 ## Drawing a circuit
 
@@ -86,6 +91,8 @@ Flip-flops start at 0, so a circuit that needs a reset (a CPU, say) waits for on
 Write or paste your code in the **Compile file** tab and press **Compile**. The design appears on the canvas, ready to run; if the code has an error, the error is shown and the current circuit stays. Verilog, SystemVerilog and VHDL are all recognized automatically.
 
 To compile a whole project, open the **Compile Dir** tab and choose a folder. Every `.v`, `.sv`, `.vhd` and `.vhdl` file in it is listed; uncheck the ones to leave out, such as testbenches, and press **Compile directory**.
+
+The files a compile makes (the Yosys script and netlist, the Graphviz `.dot` and `.plain` files) are kept in the `Compilation Files` folder next to the app; the next compile deletes them first.
 
 The top module's inputs become sources and its outputs displays, named after the ports. A 1-bit input toggles every tick (a clock), a wider input counts, and an input named like a reset (`rst`, `reset`, `rst_n`, ...) stays 0.
 
@@ -192,6 +199,10 @@ and open `http://localhost:8765/index.html`. Every push to `main` also builds th
 ## Tests
 
 On Linux, `./run_tests.sh` builds and runs all the tests. On any system, configure with `-DBITSIM_BUILD_TESTS=ON` and build the `check` target.
+
+## Adding an example
+
+The **Examples** tab is made from `BitSimulator/examples`: add the code, an entry in `examples.json` and the files in `examples.qrc`. `make_examples.sh` compiles the code into the ready-made `.bitsim` circuits; build the `make_examples` target first (it comes with the tests).
 
 ## Releases
 

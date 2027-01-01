@@ -1,0 +1,21 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <!-- The Examples tab: examples.json lists them; make_examples.sh makes the .bitsim circuits from the HDL here -->
+    <qresource prefix="/examples">
+        <file>examples.json</file>
+        <file>full_adder.v</file>
+        <file>full_adder.bitsim</file>
+        <file>counter.v</file>
+        <file>counter.bitsim</file>
+        <file>traffic_light.v</file>
+        <file>traffic_light.bitsim</file>
+        <file>sort_network.sv</file>
+        <file>sort_network.bitsim</file>
+        <file>riscv_fibonacci.c</file>
+        <file>riscv_fibonacci.bitsim</file>
+        <file>riscv_sort.c</file>
+        <file>riscv_sort.bitsim</file>
+        <file>riscv_clock.c</file>
+        <file>riscv_clock.bitsim</file>
+    </qresource>
+</RCC>

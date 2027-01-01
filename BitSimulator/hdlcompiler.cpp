@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -339,6 +340,30 @@ void applyPlainLayout(NetModule& module, const QString& plain)
 
 constexpr int PollMs = 20;   // how often a running tool is checked
 
+// Where the compiler keeps its files, until the next compile; the tools run inside it, so their scripts never see the space in its name
+#ifdef Q_OS_WASM
+const QString WorkDir = u"."_s;   // only in the page's memory
+#else
+const QString WorkDir = u"Compilation Files"_s;
+#endif
+
+// Absolute paths stay as they are
+QString workFile(const QString& name) { return QDir(WorkDir).filePath(name); }
+
+// Deletes the last compile's files: only kinds a compile makes, and no input of this one, as the folder may hold something of the user's
+void prepareWorkDir(const QStringList& inputs)
+{
+    QDir().mkpath(WorkDir);
+    QSet<QString> keep;
+    for (const QString& input : inputs) keep.insert(QFileInfo(input).canonicalFilePath());
+    const QFileInfoList old = QDir(WorkDir).entryInfoList({u"code.v"_s, u"code.vhd"_s, u"vhdl.v"_s, u"sources.f"_s, u"compile.ys"_s,
+                                                           u"code_netlist.json"_s, u"yosys_log.txt"_s, u"module_*.dot"_s, u"module_*.plain"_s},
+                                                          QDir::Files);
+    for (const QFileInfo& file : old) {
+        if (!keep.contains(file.canonicalFilePath())) QFile::remove(file.filePath());
+    }
+}
+
 #ifdef Q_OS_WASM
 // Waits without blocking the page: it keeps drawing and taking input while the workers run (Asyncify allows the nested loop)
 void letThePageRun()
@@ -439,6 +464,7 @@ QString HDLCompiler::vhdlEntityOfModule(const QString& module)
 void HDLCompiler::receiveCode(const QString& code)
 {
     const QString file = looksLikeVhdl(code) ? u"code.vhd"_s : u"code.v"_s;
+    prepareWorkDir({});
     finished(writeTextFile(file, code) && compile({file}, {}));
 }
 
@@ -449,6 +475,7 @@ void HDLCompiler::receiveFiles(const QStringList& files, const QStringList& incl
         finished(false);
         return;
     }
+    prepareWorkDir(files);
     finished(compile(files, includeDirs));
 }
 
@@ -492,7 +519,7 @@ bool HDLCompiler::compile(const QStringList& files, const QStringList& includeDi
         QString message = QString(failure).remove(seeLog).trimmed();
         // It names files from the working folder ("../../home/me/cpu.v:2:"); back to the paths the user chose
         for (const QString& file : verilogFiles) {
-            const QString relative = QDir::current().relativeFilePath(file);
+            const QString relative = QDir(WorkDir).relativeFilePath(file);
             for (const QString& form : {relative, QDir::toNativeSeparators(relative)}) {
                 message.replace(QRegularExpression(u"(?m)^"_s + QRegularExpression::escape(form) + u':'),
                                 QDir::toNativeSeparators(file) + u':');
@@ -503,7 +530,7 @@ bool HDLCompiler::compile(const QStringList& files, const QStringList& includeDi
     }
 
     // 3. The netlist, every module
-    QFile netlist(u"code_netlist.json"_s);
+    QFile netlist(workFile(u"code_netlist.json"_s));
     if (!netlist.open(QIODevice::ReadOnly)) {
         error("Could not open the netlist yosys wrote: " + netlist.errorString());
         return false;
@@ -550,7 +577,7 @@ HDLCompiler::YosysResult HDLCompiler::runYosys(const QStringList& inputs, QStrin
     if (runTool(u"Yosys"_s, tools.yosys, {u"-s"_s, u"compile.ys"_s}, YosysTimeoutMs, {}, &failure)) return YosysResult::Ok;
     return timer.elapsed() >= YosysTimeoutMs ? YosysResult::TimedOut : YosysResult::Failed;
 #else
-    QFile::remove(u"code_netlist.json"_s);   // never read one left by an earlier compile
+    QFile::remove(workFile(u"code_netlist.json"_s));   // never read one left by an earlier try
     ensureYosysWorker();
     const QStringList files = inputs + QStringList{u"compile.ys"_s, u"sources.f"_s};
     startYosysJob(QJsonDocument(QJsonArray::fromStringList(files)).toJson(QJsonDocument::Compact).constData());
@@ -572,7 +599,7 @@ HDLCompiler::YosysResult HDLCompiler::runYosys(const QStringList& inputs, QStrin
         letThePageRun();
     }
     if (yosysJobState() != 1) {
-        QFile log(u"yosys_log.txt"_s);
+        QFile log(workFile(u"yosys_log.txt"_s));
         failure = log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll()) : u"Yosys failed."_s;
         return YosysResult::Failed;
     }
@@ -613,10 +640,11 @@ bool HDLCompiler::layoutDesign(NetDesign& design)
             QStringList arguments{u"-Tplain"_s, u"-o"_s, job->layoutFile, job->graphFile};
             // Fast: fewer crossing-reduction and positioning passes; a little less tidy
             if (job->fast) arguments << u"-Gnslimit=0.1"_s << u"-Gmclimit=0.1"_s;
-            QFile::remove(job->layoutFile);   // never read one left by an earlier compile
+            QFile::remove(workFile(job->layoutFile));   // never read one left by an earlier round
             job->dot = std::make_unique<QProcess>();
+            job->dot->setWorkingDirectory(WorkDir);
             job->finishedMs = -1;
-            job->dot->start(tools.dot, arguments);
+            job->dot->start(QFileInfo(tools.dot).absoluteFilePath(), arguments);
         }
 
         QElapsedTimer clock;
@@ -655,7 +683,7 @@ bool HDLCompiler::layoutDesign(NetDesign& design)
             if (!checkFinished(*job->dot, name)) return false;
             qDebug() << name << "took" << job->finishedMs << "ms";
 
-            QFile layout(job->layoutFile);
+            QFile layout(workFile(job->layoutFile));
             if (!layout.open(QIODevice::ReadOnly | QIODevice::Text)) {
                 error("Could not read the layout of " + module.name + ": " + layout.errorString());
                 return false;
@@ -676,8 +704,9 @@ bool HDLCompiler::runTool(const QString& name, const QString& program, const QSt
     QElapsedTimer timer;
     timer.start();
     QProcess process;
-    if (!outputFile.isEmpty()) process.setStandardOutputFile(outputFile);
-    process.start(program, arguments);
+    if (!outputFile.isEmpty()) process.setStandardOutputFile(workFile(outputFile));
+    process.setWorkingDirectory(WorkDir);
+    process.start(QFileInfo(program).absoluteFilePath(), arguments);   // absolute: it is relative to the app's folder
     if (!process.waitForFinished(timeoutMs) && process.state() != QProcess::NotRunning) {
         process.kill();
         process.waitForFinished();
@@ -728,7 +757,7 @@ bool HDLCompiler::convertVhdl(const QStringList& vhdlFiles, const QStringList& v
     }
 
     // Rename "<entity>_B<arch>" modules to the entity, unless it became several modules or is taken
-    QFile file(output);
+    QFile file(workFile(output));
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         error("Could not read the Verilog ghdl wrote: " + file.errorString());
         return false;
@@ -744,7 +773,7 @@ bool HDLCompiler::convertVhdl(const QStringList& vhdlFiles, const QStringList& v
     };
     QSet<QString> taken;
     for (const QString& path : verilogFiles) {
-        QFile source(path);
+        QFile source(workFile(path));
         if (source.open(QIODevice::ReadOnly | QIODevice::Text)) taken.unite(namesIn(QString::fromUtf8(source.readAll())));
     }
     const QSet<QString> modules = namesIn(verilog);
@@ -851,7 +880,7 @@ bool HDLCompiler::layoutDesign(NetDesign& design)
 
 bool HDLCompiler::writeTextFile(const QString& fileName, const QString& text)
 {
-    QFile file(fileName);
+    QFile file(workFile(fileName));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
         error("Could not write " + fileName + ": " + file.errorString());
         return false;

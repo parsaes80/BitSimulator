@@ -1,0 +1,104 @@
+{
+  "about": "The Examples tab. circuit: opens on the canvas; code: goes into the editor; shown: the file to show when there is no code; speed: the speed slider, 1 to 10000. New files also go into examples.qrc",
+  "groups": [
+    {
+      "title": "Basics",
+      "examples": [
+        {
+          "title": "Full adder",
+          "description": "Adds three bits with five gates: two half adders and an OR. Every adder in a computer is a chain of these.",
+          "try": [
+            "Press Start: the three inputs walk through all eight combinations. Wires that carry a 1 light up.",
+            "Double-click one of the half adders to see the gates inside it, still running.",
+            "Open the Waveforms tab to see the whole truth table side by side."
+          ],
+          "circuit": "full_adder.bitsim",
+          "code": "full_adder.v",
+          "speed": 1000
+        },
+        {
+          "title": "4-bit counter",
+          "description": "Four flip-flops hold a number and a few gates add 1 to it. On every rising clock edge the sum becomes the new number, and after 15 it wraps to 0.",
+          "try": [
+            "Press Start and watch the display count.",
+            "Drag the speed slider to change how fast the clock runs.",
+            "Put the code in the editor, change 4 bits to 8 ([7:0]) and press Compile."
+          ],
+          "circuit": "counter.bitsim",
+          "code": "counter.v",
+          "speed": 3350
+        },
+        {
+          "title": "Traffic light",
+          "description": "A state machine: two flip-flops remember which light is on and three more count down the time left. When the time is up, the next state follows from the current one.",
+          "try": [
+            "Press Start: red for 5 clocks, green for 4, yellow for 2, and around again.",
+            "Open the Waveforms tab to see that exactly one light is on at any time.",
+            "Put the code in the editor and give yellow more time, or add a state where red and yellow are both on."
+          ],
+          "circuit": "traffic_light.bitsim",
+          "code": "traffic_light.v",
+          "speed": 2500
+        }
+      ]
+    },
+    {
+      "title": "SystemVerilog",
+      "examples": [
+        {
+          "title": "Sorting network",
+          "description": "Sorts 16 numbers in a single clock cycle. A program compares one pair at a time; here 120 compare-and-swap blocks do it all at once, and the numbers come out in order on the other side.",
+          "try": [
+            "Press Start: the input gets 16 new random numbers on every clock.",
+            "In the Waveforms tab, right-click b and choose Split into > 16-bit words: word 0 is always the smallest and word 15 the largest. Split a the same way to compare.",
+            "Double-click a cas block to see one comparison as gates."
+          ],
+          "circuit": "sort_network.bitsim",
+          "code": "sort_network.sv",
+          "speed": 1000
+        }
+      ]
+    },
+    {
+      "title": "RISC-V CPU",
+      "examples": [
+        {
+          "title": "Fibonacci in C",
+          "description": "A complete 32-bit RISC-V processor, built from about 38,000 gates and flip-flops, running a C program. GCC compiled the program below and its instructions are in the CPU's ROM. It adds up the Fibonacci numbers, each the sum of the two before it, until they no longer fit in 32 bits, and starts over.",
+          "try": [
+            "Press Start: fibonacci shows 0, 1, 1, 2, 3, 5, 8, 13, ... and n counts along, up to 2971215073 for n = 47.",
+            "Watch pc go around in a small circle of numbers: that is the while loop, one instruction per clock cycle.",
+            "In the Waveforms tab, right-click fibonacci and choose Radix > Unsigned decimal to read the whole sequence."
+          ],
+          "circuit": "riscv_fibonacci.bitsim",
+          "shown": "riscv_fibonacci.c",
+          "speed": 6700
+        },
+        {
+          "title": "Sorting in C",
+          "description": "The same RISC-V processor with a longer program: it bubble-sorts eight digits in RAM and shows them on the displays after every swap.",
+          "try": [
+            "Press Start: digit1 to digit8 go from 5 2 7 4 1 8 6 3 to 1 2 3 4 5 6 7 8 in about 3,000 clock cycles.",
+            "Double-click the cpu block to go inside: the ALU, registers, decoder, ROM and RAM are blocks you can open too, with live values.",
+            "In the Waveforms tab, pc shows which instruction is running. It stops changing when the program is done."
+          ],
+          "circuit": "riscv_sort.bitsim",
+          "shown": "riscv_sort.c",
+          "speed": 10000
+        },
+        {
+          "title": "Digital clock in C",
+          "description": "The same RISC-V processor with another program: a clock that starts at 23:59:50. Every second takes the CPU about 80 clock cycles of counting, comparing and carrying.",
+          "try": [
+            "Press Start and wait ten seconds: the clock passes midnight and days goes up by one.",
+            "Move the speed slider up to make time fly.",
+            "Double-click the cpu block, then regfile, to see the 32 registers the program works with."
+          ],
+          "circuit": "riscv_clock.bitsim",
+          "shown": "riscv_clock.c",
+          "speed": 7300
+        }
+      ]
+    }
+  ]
+}

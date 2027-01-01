@@ -14,6 +14,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
 #include <QSaveFile>
@@ -33,6 +36,7 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QStyleHints>
+#include <QTextCursor>
 #include <QUrl>
 #include <QVBoxLayout>
 #include "CircuitCanvas.h"
@@ -64,10 +68,38 @@ EM_JS(void, storeBrowserSaves, (), {
 EM_JS(void, warnBeforeLeaving, (int warn), {
     window.onbeforeunload = warn ? (event => { event.preventDefault(); event.returnValue = ""; }) : null;
 });
+// Once per browser; every time if the browser stores nothing for the page
+EM_JS(int, isFirstVisit, (), {
+    try {
+        if (localStorage.getItem("bitsimulator-visited")) return 0;
+        localStorage.setItem("bitsimulator-visited", "1");
+    } catch (error) {}
+    return 1;
+});
 EM_JS(char*, pageAddress, (), { return stringToNewUTF8(document.baseURI); });   // the caller frees it
 #else
 void storeBrowserSaves() {}
 #endif
+
+QFont codeFont()
+{
+#ifdef Q_OS_WASM
+    QFont font(u"DejaVu Sans Mono"_s);   // comes with Qt; without Courier the browser would pick a proportional font
+#else
+    QFont font(u"Courier"_s);
+#endif
+    font.setStyleHint(QFont::Monospace);
+    font.setFixedPitch(true);
+    font.setPointSize(12);
+    return font;
+}
+
+// Text mode: git may have checked the files out with Windows line ends
+QByteArray exampleFile(const QString& name)
+{
+    QFile file(u":/examples/"_s + name);
+    return file.open(QIODevice::ReadOnly | QIODevice::Text) ? file.readAll() : QByteArray();
+}
 }
 
 MainWindow::MainWindow(QWidget *parent): QMainWindow(parent)
@@ -153,6 +185,7 @@ void MainWindow::setup()
     setupWaveforms();
     setupSearch();
     setupFiles();
+    setupExamples();
 
     ui.andButton->setGateType(GateType::AND);
     ui.orButton->setGateType(GateType::OR);
@@ -229,10 +262,7 @@ void MainWindow::setup()
 
 void MainWindow::setupHdlEditor()
 {
-    QFont font(u"Courier"_s);
-    font.setStyleHint(QFont::Monospace);
-    font.setFixedPitch(true);
-    font.setPointSize(12);
+    const QFont font = codeFont();
     ui.hdlEditor->setFont(font);
     ui.hdlEditor->setTabStopDistance(4 * QFontMetricsF(font).horizontalAdvance(u' '));
     ui.hdlEditor->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -259,6 +289,16 @@ void MainWindow::setupPropertiesPanel()
     m_propertiesFrame->setObjectName(u"propertiesFrame"_s);
 }
 
+
+int MainWindow::coveredByProperties() const
+{
+    // Only an open panel on the right that leaves most of the canvas free
+    const QWidget* canvas = ui.camera->viewport();
+    const QRect panel = m_propertiesFrame->geometry();
+    const int covered = canvas->width() - panel.left();
+    const bool inTheWay = m_propertiesFrame->isVisible() && panel.height() > canvas->height() / 4 && covered < canvas->width() / 2;
+    return inTheWay ? covered : 0;
+}
 
 void MainWindow::setupWaveforms()
 {
@@ -486,17 +526,22 @@ bool MainWindow::loadCircuitFile(const QString& path)
         QMessageBox::warning(this, tr("Open circuit"), tr("%1 could not be read: %2").arg(name, file.errorString()));
         return false;
     }
-    const auto data = circuitFromJson(file.readAll());
+    return showCircuit(file.readAll(), name, QFileInfo(path).absoluteFilePath());
+}
+
+bool MainWindow::showCircuit(const QByteArray& json, const QString& name, const QString& path)
+{
+    const auto data = circuitFromJson(json);
     const auto loaded = data ? ui.camera->getScene()->loadCircuit(*data) : std::unexpected(data.error());
     if (!loaded) {
         QMessageBox::warning(this, tr("Open circuit"), tr("%1 could not be opened. %2").arg(name, loaded.error()));
         return false;
     }
-    m_currentFile = QFileInfo(path).absoluteFilePath();
+    m_currentFile = path;
     ui.camera->getScene()->clearHistory();
     showFileState();
     ui.tabWidget->setCurrentWidget(ui.CircuitTab);
-    ui.camera->showWholeCircuit();
+    ui.camera->showWholeCircuit(coveredByProperties());
     statusBar()->showMessage(tr("Opened %1.").arg(name), 4000);
     return true;
 }
@@ -542,6 +587,115 @@ bool MainWindow::saveCircuit(const QString& path)
     statusBar()->showMessage(tr("Saved %1.").arg(name), 4000);
     return true;
 }
+
+//===================== Examples tab ========================
+
+void MainWindow::setupExamples()
+{
+    ui.exampleCode->setFont(codeFont());
+    ui.exampleCode->setTabStopDistance(4 * QFontMetricsF(codeFont()).horizontalAdvance(u' '));
+    ui.exampleCode->setLineWrapMode(QPlainTextEdit::NoWrap);
+
+    const QJsonArray groups = QJsonDocument::fromJson(exampleFile(u"examples.json"_s)).object()["groups"_L1].toArray();
+    for (const QJsonValue& group : groups) {
+        auto* heading = new QTreeWidgetItem(ui.examplesList, {group["title"_L1].toString()});
+        heading->setFlags(Qt::ItemIsEnabled);   // not selectable
+        QFont bold = heading->font(0);
+        bold.setBold(true);
+        heading->setFont(0, bold);
+        for (const QJsonValue& value : group["examples"_L1].toArray()) {
+            Example example{value["title"_L1].toString(), value["description"_L1].toString(), {}, value["circuit"_L1].toString(),
+                            value["code"_L1].toString(), value["shown"_L1].toString(value["code"_L1].toString()), value["speed"_L1].toInt()};
+            for (const QJsonValue& step : value["try"_L1].toArray()) example.steps.append(step.toString());
+            auto* item = new QTreeWidgetItem(heading, {example.title});
+            item->setData(0, Qt::UserRole, int(m_examples.size()));
+            m_examples.append(example);
+        }
+    }
+    ui.examplesList->expandAll();
+
+    connect(ui.examplesList, &QTreeWidget::currentItemChanged, this, &MainWindow::showExample);
+    // Not itemActivated: some desktops activate on a single click, which should only select
+    connect(ui.examplesList, &QTreeWidget::itemDoubleClicked, this, [this] {
+        if (const Example* example = selectedExample()) openExample(*example);
+    });
+    connect(ui.openExampleButton, &QPushButton::clicked, this, [this] {
+        if (const Example* example = selectedExample()) openExample(*example);
+    });
+    connect(ui.exampleCodeButton, &QPushButton::clicked, this, [this] {
+        if (const Example* example = selectedExample()) putExampleInEditor(*example);
+    });
+    if (QTreeWidgetItem* first = ui.examplesList->topLevelItem(0)) ui.examplesList->setCurrentItem(first->child(0));
+    showExample();
+#ifdef Q_OS_WASM
+    QTimer::singleShot(0, this, &MainWindow::welcomeFirstVisit);   // once the window has its size
+#endif
+}
+
+const Example* MainWindow::selectedExample() const
+{
+    const QTreeWidgetItem* item = ui.examplesList->currentItem();
+    const QVariant index = item ? item->data(0, Qt::UserRole) : QVariant();
+    return index.isValid() ? &m_examples[index.toInt()] : nullptr;
+}
+
+void MainWindow::showExample()
+{
+    const Example* example = selectedExample();
+    ui.openExampleButton->setVisible(example && !example->circuit.isEmpty());
+    ui.exampleCodeButton->setVisible(example && !example->code.isEmpty());
+    if (!example) return;
+
+    ui.exampleTitle->setText(example->title);
+    ui.exampleDescription->setText(example->description);
+    QString steps;
+    for (const QString& step : example->steps) steps += u"<li>"_s + step.toHtmlEscaped() + u"</li>"_s;
+    ui.exampleSteps->setText(u"<b>%1</b><ol style=\"margin-top: 4px; margin-bottom: 0px;\">%2</ol>"_s.arg(tr("Try this"), steps));
+    ui.exampleCodeTitle->setText(example->shown);
+    ui.exampleCode->setPlainText(QString::fromUtf8(exampleFile(example->shown)));
+}
+
+bool MainWindow::openExample(const Example& example)
+{
+    if (!maybeSave() || !showCircuit(exampleFile(example.circuit), example.title, {})) return false;
+    if (example.speed > 0) ui.slider->setValue(example.speed);
+    statusBar()->showMessage(tr("Opened the example %1. Press Start to run it.").arg(example.title), 8000);
+    return true;
+}
+
+bool MainWindow::editorHasOwnCode() const
+{
+    // An example nobody changed can be had again with a click; blank lines around it don't count
+    const QString text = ui.hdlEditor->toPlainText().trimmed();
+    return !text.isEmpty() && std::ranges::none_of(m_examples, [&text](const Example& example) {
+        return !example.code.isEmpty() && QString::fromUtf8(exampleFile(example.code)).trimmed() == text;
+    });
+}
+
+void MainWindow::putExampleInEditor(const Example& example)
+{
+    if (editorHasOwnCode() && QMessageBox::question(this, tr("Put code in editor"),
+                                                    tr("Replace the code in the editor with the example %1?").arg(example.title),
+                                                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+    // Through a cursor, not setPlainText, so Ctrl+Z in the editor brings the old code back
+    QTextCursor cursor(ui.hdlEditor->document());
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(QString::fromUtf8(exampleFile(example.code)));
+    cursor.movePosition(QTextCursor::Start);
+    ui.hdlEditor->setTextCursor(cursor);
+    ui.tabWidget->setCurrentWidget(ui.hdlEditorTab);
+    statusBar()->showMessage(tr("Press Compile to turn the code into a circuit."), 8000);
+}
+
+#ifdef Q_OS_WASM
+void MainWindow::welcomeFirstVisit()
+{
+    if (!isFirstVisit() || ui.savesList->topLevelItemCount() > 0) return;
+    const auto counter = std::ranges::find(m_examples, u"counter.bitsim"_s, &Example::circuit);
+    if (counter != m_examples.end() && openExample(*counter))
+        statusBar()->showMessage(tr("This is a 4-bit counter: press Start to run it. There is more in the Examples tab."));
+}
+#endif
 
 void MainWindow::setupSearch()
 {

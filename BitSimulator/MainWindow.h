@@ -16,6 +16,17 @@ class PropertiesPanel;
 class WaveformModel;
 enum class SimState;
 
+// One entry of the Examples tab (examples/examples.json); the files are in the :/examples resource
+struct Example {
+    QString title;
+    QString description;
+    QStringList steps;       // what to try
+    QString circuit;         // opens on the canvas
+    QString code;            // goes into the editor; empty: nothing to compile there
+    QString shown;           // the file on display: the code, or the C program a CPU runs
+    int speed = 0;           // for the speed slider; 0 leaves it alone
+};
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -57,6 +68,12 @@ private:
     void newCircuit();
     void openCircuitDialog();
     bool loadCircuitFile(const QString& path);   // without asking about unsaved changes
+    bool showCircuit(const QByteArray& json, const QString& name, const QString& path);   // path: its file, empty for untitled
+    const Example* selectedExample() const;      // null: none
+    void showExample();                          // the selected one's description and code
+    bool openExample(const Example& example);    // untitled, so Save can't overwrite it
+    void putExampleInEditor(const Example& example);
+    bool editorHasOwnCode() const;               // worth a question before it is replaced
 #ifdef Q_OS_WASM
     void importCircuit(const QString& fileName, const QByteArray& content);   // a file picked in the browser
 #endif
@@ -77,10 +94,15 @@ private:
     void setup();
     void setupHdlEditor();
     void setupPropertiesPanel();
+    int coveredByProperties() const;         // pixels at the canvas's right edge
     void setupColorScheme();
     void setupWaveforms();
     void setupSearch();
     void setupFiles();
+    void setupExamples();
+#ifdef Q_OS_WASM
+    void welcomeFirstVisit();                // opens the counter instead of an empty canvas
+#endif
     void updateWaveStatus();                 // also whether there is a run to export
     void exportWaveforms();
     bool beginCompile(const QString& message);   // stops the run, disables both compile buttons; false if cancelled
@@ -93,6 +115,7 @@ private:
     QCompleter* m_searchCompleter = nullptr;
     QAction* m_searchIcon = nullptr;         // the magnifier; recolored with the mode
     QList<QPointer<ComponentItem>> m_searchMatches;   // the listed ones, by row
+    QList<Example> m_examples;
     QString m_currentFile;
     QString m_savesDir;
     bool m_askToSave = true;

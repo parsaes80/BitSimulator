@@ -43,6 +43,7 @@ set(PROJECT_SOURCES
     BitSimulator.ui
     theme/theme.qrc
     icons/icons.qrc
+    examples/examples.qrc
 )
 if(WIN32)
     list(APPEND PROJECT_SOURCES bitsimulator.rc)   # the .exe's icon

@@ -12,6 +12,7 @@ private slots:
     void componentsGetDifferentPositions();
     void inputsBecomeSourcesCoveringTheirWidth();
     void inputsWiderThan64BitsDriveEveryBit();
+    void eachCompileStartsWithoutTheOldFiles();
     void aFolderOfFilesWithSubmodulesAndIncludes();
     void packagesAndImportsInAnyFileOrder();
     void aFolderCompileReportsErrors();

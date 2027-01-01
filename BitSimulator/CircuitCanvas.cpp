@@ -1424,15 +1424,16 @@ void CircuitCanvas::showLevel(int level)
     depthChanged(depth());
 }
 
-void CircuitCanvas::showWholeCircuit()
+void CircuitCanvas::showWholeCircuit(int coveredRight)
 {
     // Never magnified
     const QRectF contents = currentScene()->itemsBoundingRect().adjusted(-60, -60, 60, 60);
     resetTransform();
     if (contents.isEmpty()) return;
-    fitInView(contents, Qt::KeepAspectRatio);
-    if (transform().m11() > 1) resetTransform();
-    centerOn(contents.center());
+    const QSizeF area(std::max(1, viewport()->width() - coveredRight), viewport()->height());
+    const qreal scale = std::min({1.0, area.width() / contents.width(), area.height() / contents.height()});
+    setTransform(QTransform::fromScale(scale, scale));
+    centerOn(contents.center() + QPointF(coveredRight / 2.0 / scale, 0));
 }
 
 void CircuitCanvas::focusOn(ComponentItem* item)
